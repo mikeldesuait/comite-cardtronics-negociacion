@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Negociación Convenio Cardtronics</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <h1>Negociación Convenio Cardtronics</h1>
+    <div class="header-actions">
+      <span id="status-info">Cargando…</span>
+      <button type="button" id="btn-exportar" class="btn-primario">📄 Exportar Word</button>
+      <button type="button" id="btn-importar" class="btn-secundario">📥 Importar respuesta</button>
+      <button type="button" id="btn-pendientes-pdf" class="btn-secundario">🖨️ Pendientes PDF</button>
+      <button type="button" id="btn-copia-export" class="btn-secundario">💾 Copia</button>
+      <button type="button" id="btn-copia-import" class="btn-secundario">📂 Restaurar</button>
+      <input type="file" id="copia-file-input" accept="application/json,.json" hidden />
+    </div>
+  </header>
+  <main class="app-main">
+    <aside class="sidebar">
+      <h2>Artículos</h2>
+      <ul id="article-list" class="article-list">
+        <li class="loading">Cargando artículos…</li>
+      </ul>
+    </aside>
+    <section id="article-detail" class="article-detail">
+      <div class="placeholder">
+        <p>Selecciona un artículo de la lista para verlo y trabajar sobre él.</p>
+      </div>
+    </section>
+  </main>
+  <div id="comparador-modal" class="comparador-modal" hidden aria-hidden="true">
+    <div class="comparador-backdrop"></div>
+    <div class="comparador-ventana" role="dialog" aria-modal="true" aria-labelledby="comparador-titulo">
+      <div class="comparador-cabecera">
+        <h2 id="comparador-titulo">Comparar</h2>
+        <button type="button" class="comparador-cerrar" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="comparador-paneles">
+        <div class="comparador-panel" data-lado="izq">
+          <div class="comparador-panel-cab">
+            <select class="comparador-selector"></select>
+            <button type="button" class="btn-copiar comparador-restaurar" hidden>↺ Restaurar</button>
+          </div>
+          <textarea class="comparador-textarea" spellcheck="true" lang="es"></textarea>
+          <div class="comparador-meta"></div>
+        </div>
+        <div class="comparador-panel" data-lado="der">
+          <div class="comparador-panel-cab">
+            <select class="comparador-selector"></select>
+            <button type="button" class="btn-copiar comparador-restaurar" hidden>↺ Restaurar</button>
+          </div>
+          <textarea class="comparador-textarea" spellcheck="true" lang="es"></textarea>
+          <div class="comparador-meta"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="lib/docx.umd.js"></script>
+  <script src="lib/mammoth.browser.min.js"></script>
+  <script src="ui-modal.js"></script>
+  <script src="export-docx.js"></script>
+  <script src="import-docx.js"></script>
+  <script src="app.js"></script>
+  <!-- Modal de aplicación (sustituye a alert/confirm del navegador) -->
+  <div id="modal-app" class="modal-app" hidden>
+    <div class="modal-app__overlay" data-modal-cerrar="1"></div>
+    <div class="modal-app__caja" role="dialog" aria-modal="true" aria-labelledby="modal-app-titulo">
+      <h3 id="modal-app-titulo" class="modal-app__titulo">Aviso</h3>
+      <div id="modal-app-mensaje" class="modal-app__mensaje"></div>
+      <div class="modal-app__acciones">
+        <button type="button" id="modal-app-cancelar" class="btn-secundario" hidden>Cancelar</button>
+        <button type="button" id="modal-app-aceptar" class="btn-primario">Aceptar</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

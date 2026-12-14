@@ -1,0 +1,14 @@
+# Backups (snapshots completos .tar.gz)
+backups/
+# Node
+node_modules/
+# Temporales y sistema
+.tmp-audit/
+.DS_Store
+Thumbs.db
+*.swp
+*~
+# Copias sueltas
+*.orig
+*.bak
+*.bak-*

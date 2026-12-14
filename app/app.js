@@ -1,0 +1,1445 @@
+// ============================================================
+//  Comité Cardtronics — negociación I Convenio Colectivo
+//  Modelo: rondas acumulativas. El comité propone siempre,
+//  la empresa responde siempre. Acuerdo = clic manual del comité.
+// ============================================================
+const STORAGE_KEY = "cardtronics_negociacion_v1";
+const PRIORIDADES = ["ALTA", "MEDIA", "BAJA"];
+let ALL_ARTICLES = [];
+let CURRENT_ID = null;
+let timerIndicador = null;
+// ---------- Capa de persistencia ----------
+function cargarDeStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    console.warn("localStorage corrupto, se ignora:", e);
+    return {};
+  }
+}
+function guardarEnStorage(mapa) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(mapa));
+    return true;
+  } catch (e) {
+    console.error("No se pudo guardar en localStorage:", e);
+    return false;
+  }
+}
+function marcarGuardado() {
+  const ind = document.getElementById("guardado-indicador");
+  if (!ind) return;
+  ind.textContent = "💾 guardado";
+  ind.classList.add("visible");
+  if (timerIndicador) clearTimeout(timerIndicador);
+  timerIndicador = setTimeout(() => ind.classList.remove("visible"), 1200);
+}
+function aplicarEdicionesGuardadas() {
+  const ediciones = cargarDeStorage();
+  ALL_ARTICLES = ALL_ARTICLES.map((art) => {
+    const ed = ediciones[art.id];
+    return ed ? { ...art, ...ed } : art;
+  });
+}
+function persistirArticulo(art) {
+  const ediciones = cargarDeStorage();
+  ediciones[art.id] = {
+    rondas: art.rondas || [],
+    acuerdo: !!art.acuerdo,
+    texto_acordado: art.texto_acordado || "",
+    prioridad: art.prioridad || "MEDIA",
+    notas_internas: art.notas_internas || ""
+  };
+  if (guardarEnStorage(ediciones)) marcarGuardado();
+}
+// ---------- Modelo de estado deducido ----------
+// PENDIENTE   → sin ronda o ronda activa sin propuesta_comite
+// PROPUESTO   → ronda activa con propuesta_comite pero sin texto_empresa
+// RESPONDIDO  → ronda activa con texto_empresa, artículo aún no acordado
+// ACORDADO    → art.acuerdo === true
+function estadoDe(art) {
+  if (art.acuerdo) return "ACORDADO";
+  const rondas = art.rondas || [];
+  if (rondas.length === 0) return "PENDIENTE";
+  const r = rondas[rondas.length - 1];
+  if (!r.propuesta_comite || !r.propuesta_comite.trim()) return "PENDIENTE";
+  if (!r.texto_empresa || !r.texto_empresa.trim()) return "PROPUESTO";
+  // empresa_acepta_sin_cambios solo cuenta si hay texto_empresa (arriba ya lo garantiza)
+  return "RESPONDIDO";
+}
+function rondaActiva(art) {
+  const rondas = art.rondas || [];
+  return rondas.length ? rondas[rondas.length - 1] : null;
+}
+// ---------- Carga inicial ----------
+async function cargarArticulos() {
+  const resp = await fetch("../data/articles.json");
+  if (!resp.ok) throw new Error("No se pudo cargar articles.json");
+  const articulos = await resp.json();
+  let anexos = [];
+  try {
+    const respAnexos = await fetch("../data/anexos-negociacion.json");
+    if (respAnexos.ok) {
+      anexos = await respAnexos.json();
+    } else {
+      console.warn("anexos-negociacion.json no disponible (HTTP " + respAnexos.status + ")");
+    }
+  } catch (e) {
+    console.warn("No se pudieron cargar los anexos:", e.message);
+  }
+  try {
+    const respAnexoI = await fetch("../data/anexo-I.json");
+    if (respAnexoI.ok) {
+      ANEXO_I_JSON = await respAnexoI.json();
+    } else {
+      console.warn("anexo-I.json no disponible (HTTP " + respAnexoI.status + ")");
+    }
+  } catch (e) {
+    console.warn("No se pudo cargar anexo-I.json:", e.message);
+  }
+  ALL_ARTICLES = articulos.concat(anexos);
+  // Exponer al window para que export-docx.js pueda leerlos (mismas referencias).
+  window.ALL_ARTICLES = ALL_ARTICLES;
+  // Paso A: cargar el HTML de cada anexo y meterlo en texto_boe.
+  // El exportador ya sabe pintar <table> como tabla real dentro de la celda.
+  for (const a of anexos) {
+    if (a.texto_boe) continue;
+    if (!a.texto_boe_url) continue;
+    try {
+      const url = "../" + String(a.texto_boe_url).replace(/^\.\//, "");
+      const r = await fetch(url);
+      if (r.ok) a.texto_boe = await r.text();
+      else console.warn("No se pudo cargar " + a.texto_boe_url + " (HTTP " + r.status + ")");
+    } catch (e) {
+      console.warn("Error cargando " + a.texto_boe_url + ": " + e.message);
+    }
+  }
+  aplicarEdicionesGuardadas();
+}
+// ---------- Lista lateral ----------
+function renderLista() {
+  const ul = document.getElementById("article-list");
+  ul.innerHTML = "";
+  ALL_ARTICLES.forEach((art) => {
+    const estado = estadoDe(art);
+    const li = document.createElement("li");
+    li.dataset.id = art.id;
+    if (art.id === CURRENT_ID) li.classList.add("active");
+    const dotEstado = document.createElement("span");
+    dotEstado.className = "art-estado-dot";
+    dotEstado.dataset.estado = estado;
+    dotEstado.title = "Estado: " + estado;
+    const dotPrioridad = document.createElement("span");
+    dotPrioridad.className = "art-prioridad-dot";
+    dotPrioridad.dataset.prioridad = art.prioridad || "MEDIA";
+    dotPrioridad.title = "Prioridad: " + (art.prioridad || "—");
+    const num = document.createElement("span");
+    num.className = "art-num";
+    if (art.tipo === "anexo") {
+      li.classList.add("es-anexo");
+      num.textContent = "[ANEXO] " + art.numero_original + " — " + art.titulo;
+    } else {
+      num.textContent = art.numero_original + " — " + art.titulo;
+    }
+    li.appendChild(dotEstado);
+    li.appendChild(dotPrioridad);
+    li.appendChild(num);
+    li.addEventListener("click", () => seleccionarArticulo(art.id));
+    ul.appendChild(li);
+  });
+}
+// ---------- Selección ----------
+function seleccionarArticulo(id) {
+  CURRENT_ID = id;
+  document.querySelectorAll("#article-list li").forEach((li) => {
+    li.classList.toggle("active", li.dataset.id === id);
+  });
+  const art = ALL_ARTICLES.find((a) => a.id === id);
+  if (!art) return;
+  renderDetalle(art);
+}
+// ---------- Botones de prioridad ----------
+function pintarPrioridad(contenedor, art, compacto) {
+  const fila = document.createElement("div");
+  fila.className = compacto ? "fila-botones fila-prio-mini" : "fila-botones";
+  if (!compacto) {
+    const lab = document.createElement("span");
+    lab.className = "fila-etiqueta";
+    lab.textContent = "Prioridad:";
+    fila.appendChild(lab);
+  }
+  PRIORIDADES.forEach((v) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-valor";
+    btn.textContent = v;
+    if (v === art.prioridad) btn.classList.add("activo");
+    btn.addEventListener("click", () => {
+      art.prioridad = v;
+      persistirArticulo(art);
+      renderLista();
+      renderDetalle(art);
+    });
+    fila.appendChild(btn);
+  });
+  contenedor.appendChild(fila);
+}
+// ---------- Render del panel de detalle ----------
+function crearEditorRico({ placeholder, htmlInicial, onInput }) {
+  const wrap = document.createElement("div");
+  wrap.className = "editor-rico";
+  const toolbar = document.createElement("div");
+  toolbar.className = "editor-rico-toolbar";
+  const edit = document.createElement("div");
+  edit.className = "editor-rico-cuerpo";
+  edit.contentEditable = "true";
+  edit.spellcheck = true;
+  edit.lang = "es";
+  edit.setAttribute("data-placeholder", placeholder || "");
+  edit.innerHTML = htmlInicial || "";
+  const botones = [
+    { cmd: "bold",           label: "B",  titulo: "Negrita (Ctrl+B)",  estilo: "font-weight:bold" },
+    { cmd: "italic",         label: "I",  titulo: "Cursiva (Ctrl+I)",  estilo: "font-style:italic" },
+    { cmd: "underline",      label: "U",  titulo: "Subrayado (Ctrl+U)", estilo: "text-decoration:underline" },
+    { cmd: "strikeThrough",  label: "S",  titulo: "Tachado",           estilo: "text-decoration:line-through" },
+  ];
+  botones.forEach(({cmd, label, titulo, estilo}) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.title = titulo;
+    b.textContent = label;
+    b.style.cssText = estilo;
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => {
+      edit.focus();
+      document.execCommand(cmd, false, null);
+      onInput(edit.innerHTML);
+    });
+    toolbar.appendChild(b);
+  });
+  const separador = () => {
+    const sp = document.createElement("span");
+    sp.className = "editor-rico-sep";
+    toolbar.appendChild(sp);
+  };
+  separador();
+  const colores = [
+    { hex: "#c00000", titulo: "Texto rojo" },
+    { hex: "#008000", titulo: "Texto verde" },
+    { hex: "#0000c0", titulo: "Texto azul" },
+  ];
+  colores.forEach(({hex, titulo}) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.title = titulo;
+    b.textContent = "A";
+    b.style.cssText = "color:" + hex + ";font-weight:bold";
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => {
+      edit.focus();
+      document.execCommand("foreColor", false, hex);
+      onInput(edit.innerHTML);
+    });
+    toolbar.appendChild(b);
+  });
+  const resaltados = [
+    { hex: "#ffff00", titulo: "Resaltar amarillo" },
+    { hex: "#00ff00", titulo: "Resaltar verde" },
+    { hex: "#ff9999", titulo: "Resaltar rojo suave" },
+  ];
+  resaltados.forEach(({hex, titulo}) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.title = titulo;
+    b.textContent = "\u25A0";
+    b.style.cssText = "color:" + hex;
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => {
+      edit.focus();
+      document.execCommand("hiliteColor", false, hex);
+      onInput(edit.innerHTML);
+    });
+    toolbar.appendChild(b);
+  });
+  separador();
+  const bLimpiar = document.createElement("button");
+  bLimpiar.type = "button";
+  bLimpiar.title = "Quitar todo el formato";
+  bLimpiar.textContent = "Tx";
+  bLimpiar.addEventListener("mousedown", (e) => e.preventDefault());
+  bLimpiar.addEventListener("click", () => {
+    edit.focus();
+    document.execCommand("removeFormat", false, null);
+    onInput(edit.innerHTML);
+  });
+  toolbar.appendChild(bLimpiar);
+  edit.addEventListener("input", () => onInput(edit.innerHTML));
+  edit.addEventListener("blur", () => onInput(edit.innerHTML));
+  wrap.appendChild(toolbar);
+  wrap.appendChild(edit);
+  return { wrap, edit };
+}
+// ---------- Anexo I: tabla salarial estructurada (readonly) ----------
+let ANEXO_I_JSON = null;
+
+function renderTablaAnexoI() {
+  const wrap = document.createElement("div");
+  wrap.className = "anexo-tabla-wrap";
+  if (!ANEXO_I_JSON) {
+    const msg = document.createElement("p");
+    msg.className = "anexo-tabla-error";
+    msg.textContent = "No se pudo cargar data/anexo-I.json";
+    wrap.appendChild(msg);
+    return wrap;
+  }
+  const tabla = document.createElement("table");
+  tabla.className = "tabla-salarial";
+  const thead = document.createElement("thead");
+  const trh = document.createElement("tr");
+  ANEXO_I_JSON.columnas.forEach((col) => {
+    const th = document.createElement("th");
+    th.textContent = col;
+    trh.appendChild(th);
+  });
+  thead.appendChild(trh);
+  tabla.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  ANEXO_I_JSON.filas.forEach((fila) => {
+    const tr = document.createElement("tr");
+    const tdG = document.createElement("td");
+    tdG.textContent = fila.grupo;
+    tr.appendChild(tdG);
+    fila.valores.forEach((v) => {
+      const td = document.createElement("td");
+      td.textContent = v;
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  tabla.appendChild(tbody);
+  wrap.appendChild(tabla);
+  return wrap;
+}
+
+function renderDetalle(art) {
+  const cont = document.getElementById("article-detail");
+  cont.innerHTML = "";
+  const estado = estadoDe(art);
+  // --- Cabecera compacta en una sola fila ---
+  const header = document.createElement("div");
+  header.className = "cabecera-compacta";
+  // Bloque título: "Art. 23 · Dietas"
+  const titulo = document.createElement("div");
+  titulo.className = "cab-titulo";
+  if (art.tipo === "anexo") {
+    titulo.classList.add("cab-titulo-anexo");
+    titulo.textContent = `${art.numero_original} · ${art.titulo || ""}`;
+  } else {
+    titulo.textContent = `Art. ${art.numero_original} · ${art.titulo || ""}`;
+  }
+  header.appendChild(titulo);
+  // Badge estado
+  const badge = document.createElement("span");
+  badge.className = "estado-badge";
+  badge.dataset.estado = estado;
+  badge.textContent = estado;
+  header.appendChild(badge);
+  // Capítulo (texto corto)
+  const cap = document.createElement("span");
+  cap.className = "cab-capitulo";
+  cap.textContent = (art.capitulo || "").replace(/^CAPÍTULO\s+/, "Cap. ").split(" - ")[0];
+  cap.title = art.capitulo || "";
+  header.appendChild(cap);
+  // Prioridad mini (sin etiqueta)
+  pintarPrioridad(header, art, true);
+  // Espaciador para empujar a la derecha
+  const spacer = document.createElement("span");
+  spacer.className = "cab-spacer";
+  header.appendChild(spacer);
+  // Indicador de guardado
+  const ind = document.createElement("span");
+  ind.id = "guardado-indicador";
+  ind.className = "guardado-indicador";
+  header.appendChild(ind);
+  // Botón BOE
+  const btnVerBoe = document.createElement("button");
+  btnVerBoe.type = "button";
+  btnVerBoe.className = "btn-ver-boe";
+  if (art.tipo === "anexo") {
+    btnVerBoe.textContent = "📄 Ver anexo";
+    btnVerBoe.title = "Ver texto completo del anexo (BOE)";
+  } else {
+    btnVerBoe.textContent = "📄 BOE";
+    btnVerBoe.title = "Ver texto BOE original";
+  }
+  btnVerBoe.addEventListener("click", () => abrirModalBoe(art));
+  header.appendChild(btnVerBoe);
+  const btnEditor = document.createElement("button");
+  btnEditor.type = "button";
+  btnEditor.className = "btn-ver-boe";
+  btnEditor.textContent = "⛶ Editor";
+  btnEditor.title = "Abrir el editor de dos paneles";
+  btnEditor.addEventListener("click", () => abrirComparador(art, "activa-comite"));
+  header.appendChild(btnEditor);
+  cont.appendChild(header);
+  // --- Timeline de rondas anteriores (si hay >1) ---
+  const rondas = art.rondas || [];
+  if (rondas.length > 1) {
+    const bloqueHist = document.createElement("div");
+    bloqueHist.className = "article-block bloque-historico";
+    const hHist = document.createElement("h3");
+    hHist.textContent = `Rondas anteriores (${rondas.length - 1})`;
+    bloqueHist.appendChild(hHist);
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Mostrar / ocultar histórico";
+    details.appendChild(summary);
+    rondas.slice(0, -1).forEach((r) => {
+      const d = document.createElement("div");
+      d.className = "ronda-historica";
+      const h = document.createElement("div");
+      h.className = "ronda-titulo";
+      h.textContent = `Ronda ${r.numero}`;
+      d.appendChild(h);
+      const pC = document.createElement("div");
+      pC.className = "ronda-campo";
+      pC.innerHTML = '<strong>Propuesta comité:</strong> ';
+      const spanC = document.createElement("span");
+      spanC.textContent = r.propuesta_comite || "(vacía)";
+      pC.appendChild(spanC);
+      d.appendChild(pC);
+      const pE = document.createElement("div");
+      pE.className = "ronda-campo";
+      pE.innerHTML = '<strong>Texto empresa:</strong> ';
+      const spanE = document.createElement("span");
+      spanE.textContent = r.texto_empresa || "(vacío)";
+      pE.appendChild(spanE);
+      d.appendChild(pE);
+      details.appendChild(d);
+    });
+    bloqueHist.appendChild(details);
+    cont.appendChild(bloqueHist);
+  }
+  // --- Ronda activa ---
+  const bloqueActiva = document.createElement("div");
+  bloqueActiva.className = "article-block bloque-ronda-activa";
+  if (art.acuerdo) {
+    const hAc = document.createElement("h3");
+    hAc.textContent = "✔ Artículo acordado";
+    bloqueActiva.appendChild(hAc);
+    const pAc = document.createElement("div");
+    pAc.className = "texto texto-acordado";
+    pAc.textContent = art.texto_acordado || "(sin texto)";
+    bloqueActiva.appendChild(pAc);
+    const btnDesac = document.createElement("button");
+    btnDesac.type = "button";
+    btnDesac.className = "btn-peligro";
+    btnDesac.textContent = "Deshacer acuerdo";
+    btnDesac.addEventListener("click", async () => {
+      if (!(await uiConfirm("¿Seguro que quieres deshacer el acuerdo de este artículo?"))) return;
+      art.acuerdo = false;
+      persistirArticulo(art);
+      renderLista();
+      renderDetalle(art);
+    });
+    bloqueActiva.appendChild(btnDesac);
+    cont.appendChild(bloqueActiva);
+    return;
+  }
+  // Ronda activa (crear si no existe)
+  let r = rondaActiva(art);
+  const esRondaNueva = !r;
+  const numeroRonda = esRondaNueva ? 1 : r.numero;
+  const hActiva = document.createElement("h3");
+  hActiva.textContent = `Ronda ${numeroRonda} (activa)`;
+  bloqueActiva.appendChild(hActiva);
+  // -------- Bloque de referencia: posición anterior de la empresa --------
+  const rondasArr = art.rondas || [];
+  if (rondasArr.length > 1) {
+    const rPrev = rondasArr[rondasArr.length - 2];
+    if (rPrev && rPrev.texto_empresa && rPrev.texto_empresa.trim()) {
+      const bloqueRef = document.createElement("div");
+      bloqueRef.className = "bloque-referencia";
+      const hRef = document.createElement("div");
+      hRef.className = "referencia-titulo";
+      hRef.textContent = `Posición anterior de la empresa (ronda ${rPrev.numero}):`;
+      bloqueRef.appendChild(hRef);
+      const pRef = document.createElement("div");
+      pRef.className = "texto referencia-texto";
+      pRef.textContent = rPrev.texto_empresa;
+      bloqueRef.appendChild(pRef);
+      bloqueActiva.appendChild(bloqueRef);
+    }
+  }
+  if (art.id === "anexo-i") {
+    // Propuesta del comité: tabla readonly (Anexo I)
+    const labCA = document.createElement("label");
+    labCA.className = "ronda-label";
+    labCA.textContent = "Propuesta del comité (tabla salarial):";
+    bloqueActiva.appendChild(labCA);
+    const tablaProp = renderTablaAnexoI();
+    bloqueActiva.appendChild(tablaProp);
+    // Si no existe ronda, crearla con la tabla como propuesta
+    if (!rondaActiva(art)) {
+      art.rondas = art.rondas || [];
+      art.rondas.push({
+        numero: 1,
+        propuesta_comite: tablaProp.innerHTML || "",
+        texto_empresa: ""
+      });
+      persistirArticulo(art);
+    }
+    // Respuesta de la empresa: misma tabla readonly + textarea
+    const labEA = document.createElement("label");
+    labEA.className = "ronda-label";
+    labEA.textContent = "Respuesta de la empresa (cambios sobre la tabla):";
+    bloqueActiva.appendChild(labEA);
+    bloqueActiva.appendChild(renderTablaAnexoI());
+    const taE = document.createElement("textarea");
+    taE.className = "anexo-i-textarea";
+    taE.rows = 6;
+    taE.placeholder = "Indica los cambios que la empresa propone, celda a celda. Ej.: Grupo 03, 2027: 19.400,00 € (en lugar de 19.380,00 €).";
+    const raE = rondaActiva(art);
+    if (raE && raE.texto_empresa) taE.value = raE.texto_empresa;
+    taE.addEventListener("input", () => {
+      const ra = rondaActiva(art);
+      if (!ra) return;
+      ra.texto_empresa = taE.value;
+      persistirArticulo(art);
+      renderLista();
+      actualizarBotonesRonda(art);
+    });
+    bloqueActiva.appendChild(taE);
+  } else {
+    const labC = document.createElement("label");
+    labC.className = "ronda-label";
+    labC.textContent = "Propuesta del comité:";
+    bloqueActiva.appendChild(labC);
+    // -------- Editor rico: propuesta comité --------
+    const edC = crearEditorRico({
+      placeholder: "Escribe aquí la propuesta del comité para esta ronda…",
+      htmlInicial: r ? (r.propuesta_comite || "") : (art.texto_boe || ""),
+      onInput: (html) => {
+        if (!rondaActiva(art)) {
+          art.rondas = art.rondas || [];
+          const r1 = { numero: 1, propuesta_comite: "", texto_empresa: "" };
+          precargarRondaComite(art, r1);
+          art.rondas.push(r1);
+        }
+        const ra = rondaActiva(art);
+        ra.propuesta_comite = html;
+        persistirArticulo(art);
+        renderLista();
+        actualizarBotonesRonda(art);
+      }
+    });
+    // Si es anexo con texto_boe_url y el editor está vacío (sin propuesta guardada), cargar texto BOE
+    if (art.tipo === "anexo" && art.texto_boe_url && (!r || !(r.propuesta_comite && r.propuesta_comite.trim()))) {
+      fetch(urlRecurso(art.texto_boe_url))
+        .then((resp) => {
+          if (!resp.ok) throw new Error("HTTP " + resp.status);
+          return resp.text();
+        })
+        .then((html) => {
+          // Doble check: no pisar si el usuario ya empezó a escribir mientras cargaba
+          if (edC.edit.innerHTML && edC.edit.innerHTML.trim() !== "") return;
+          edC.edit.innerHTML = html;
+          // NO disparamos "input": así el editor muestra el texto BOE
+          // sin que se persista como propuesta hasta que el humano escriba.
+        })
+        .catch((e) => {
+          console.warn("No se pudo cargar el anexo BOE:", e.message);
+        });
+    }
+    bloqueActiva.appendChild(edC.wrap);
+    // -------- Editor rico: respuesta empresa --------
+    const labE = document.createElement("label");
+    labE.className = "ronda-label";
+    labE.textContent = "Respuesta de la empresa (pegar desde el Word recibido):";
+    bloqueActiva.appendChild(labE);
+    const edE = crearEditorRico({
+      placeholder: "Pega aquí el texto que la empresa propone como redacción final del artículo…",
+      htmlInicial: r ? (r.texto_empresa || "") : "",
+      onInput: (html) => {
+        if (!rondaActiva(art)) return;
+        const ra = rondaActiva(art);
+        ra.texto_empresa = html;
+        persistirArticulo(art);
+        renderLista();
+        actualizarBotonesRonda(art);
+      }
+    });
+    bloqueActiva.appendChild(edE.wrap);
+  }
+  // Acciones
+  const acciones = document.createElement("div");
+  acciones.className = "acciones-ronda";
+  // ---------- Aceptación sin enmiendas (empresa) ----------
+  const cajaAcepta = document.createElement("div");
+  cajaAcepta.className = "acepta-sin-enmiendas";
+  cajaAcepta.dataset.rol = "caja-acepta";
+  acciones.appendChild(cajaAcepta);
+  // ---------- Marcar acordado ----------
+  const btnAcordar = document.createElement("button");
+  btnAcordar.type = "button";
+  btnAcordar.className = "btn-primario";
+  btnAcordar.textContent = "✔ Marcar acordado";
+  btnAcordar.disabled = !(r && r.texto_empresa && r.texto_empresa.trim());
+  if (btnAcordar.disabled) btnAcordar.title = "La empresa aún no ha propuesto texto";
+  btnAcordar.addEventListener("click", () => {
+    const ra = rondaActiva(art);
+    if (!ra) return;
+    const propuesta = (ra.texto_empresa || "").trim();
+    if (!propuesta) return;
+    // Si es aceptación sin enmiendas, el texto final es la propuesta del comité.
+    const borrador = ra.empresa_acepta_sin_cambios
+      ? (ra.propuesta_comite || "").trim()
+      : propuesta;
+    abrirModalAcordado(art, borrador || propuesta);
+  });
+  acciones.appendChild(btnAcordar);
+  const btnNuevaRonda = document.createElement("button");
+  btnNuevaRonda.type = "button";
+  btnNuevaRonda.className = "btn-secundario";
+  btnNuevaRonda.textContent = "↻ Nueva ronda";
+  btnNuevaRonda.disabled = !(r && r.propuesta_comite && r.propuesta_comite.trim() &&
+                             r.texto_empresa && r.texto_empresa.trim());
+  if (btnNuevaRonda.disabled) btnNuevaRonda.title = "Necesitas propuesta comité y texto empresa en la ronda activa";
+  btnNuevaRonda.addEventListener("click", () => {
+    const rondasArr = art.rondas || [];
+    const ultima = rondasArr[rondasArr.length - 1];
+    if (!ultima) return;
+    const nuevoNumero = (ultima.numero || 1) + 1;
+    const nuevaRonda = { numero: nuevoNumero, propuesta_comite: "", texto_empresa: "" };
+    rondasArr.push(nuevaRonda);
+    art.rondas = rondasArr;
+    precargarRondaComite(art, nuevaRonda);
+    persistirArticulo(art);
+    renderLista();
+    renderDetalle(art);
+  });
+  acciones.appendChild(btnNuevaRonda);
+  bloqueActiva.appendChild(acciones);
+  cont.appendChild(bloqueActiva);
+  actualizarBotonesRonda(art);
+}
+// ---------- Pintar "La empresa acepta sin cambios" ----------
+// Reglas:
+//   - Sin texto_empresa => no se muestra nada (no hay aceptación expresa).
+//   - texto_empresa + !acepta  => botón "✔ La empresa acepta sin cambios".
+//   - texto_empresa + acepta   => etiqueta "registrada" + botón "Deshacer".
+function pintarAceptaSinEnmiendas(art) {
+  const caja = document.querySelector('.acciones-ronda [data-rol="caja-acepta"]');
+  if (!caja) return;
+  const r = rondaActiva(art);
+  const tieneTexto = !!(r && r.texto_empresa && r.texto_empresa.trim());
+  caja.innerHTML = "";
+  if (!r || !tieneTexto) {
+    caja.hidden = true;
+    return;
+  }
+  caja.hidden = false;
+  if (r.empresa_acepta_sin_cambios) {
+    const et = document.createElement("span");
+    et.className = "acepta-etiqueta";
+    et.textContent = "✔ Aceptación sin enmiendas registrada";
+    caja.appendChild(et);
+    const btnDes = document.createElement("button");
+    btnDes.type = "button";
+    btnDes.className = "btn-mini";
+    btnDes.textContent = "Deshacer";
+    btnDes.title = "Quitar la marca de aceptación sin enmiendas";
+    btnDes.addEventListener("click", async () => {
+      if (!(await uiConfirm("¿Quitar la marca de aceptación sin enmiendas?"))) return;
+      const ra = rondaActiva(art);
+      if (!ra) return;
+      ra.empresa_acepta_sin_cambios = false;
+      persistirArticulo(art);
+      renderLista();
+      renderDetalle(art);
+    });
+    caja.appendChild(btnDes);
+  } else {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-secundario";
+    btn.textContent = "✔ La empresa acepta sin cambios";
+    btn.title = "Márcalo solo si la empresa ha aceptado expresamente vuestra propuesta (su respuesta lo dice).";
+    btn.addEventListener("click", async () => {
+      const ra = rondaActiva(art);
+      if (!ra || !(ra.texto_empresa || "").trim()) return;
+      if (!(await uiConfirm("Marcar que la empresa ACEPTA vuestra propuesta SIN ENMIENDAS.\n\n¿Confirmas?"))) return;
+      ra.empresa_acepta_sin_cambios = true;
+      persistirArticulo(art);
+      renderLista();
+      renderDetalle(art);
+    });
+    caja.appendChild(btn);
+  }
+}
+// ---------- Actualizar estado de botones sin re-renderizar todo ----------
+function actualizarBotonesRonda(art) {
+  const r = rondaActiva(art);
+  const btnAcordar = document.querySelector(".acciones-ronda .btn-primario");
+  const btnNueva = document.querySelector(".acciones-ronda .btn-secundario");
+  const tieneEmpresa = !!(r && r.texto_empresa && r.texto_empresa.trim());
+  const tienePropuesta = !!(r && r.propuesta_comite && r.propuesta_comite.trim());
+  if (btnAcordar) {
+    btnAcordar.disabled = !tieneEmpresa;
+    btnAcordar.title = tieneEmpresa ? "" : "La empresa aún no ha propuesto texto";
+  }
+  if (btnNueva) {
+    btnNueva.disabled = !(tieneEmpresa && tienePropuesta);
+    btnNueva.title = (tieneEmpresa && tienePropuesta) ? "" : "Necesitas propuesta comité y texto empresa en la ronda activa";
+  }
+  // Actualizar badge de estado arriba
+  const badge = document.querySelector(".estado-badge");
+  if (badge) {
+    const nuevoEstado = estadoDe(art);
+    badge.dataset.estado = nuevoEstado;
+    badge.textContent = nuevoEstado;
+  }
+  // Repintar la caja de "acepta sin enmiendas"
+  pintarAceptaSinEnmiendas(art);
+}
+// ---------- Valores iniciales de la ronda (para restaurar) ----------
+function valorInicialComite(art) {
+  const rondas = art.rondas || [];
+  if (rondas.length <= 1) return art.texto_boe || "";
+  return rondas[rondas.length - 2].propuesta_comite || "";
+}
+function valorInicialEmpresa(art) {
+  const rondas = art.rondas || [];
+  if (rondas.length <= 1) return "";
+  return rondas[rondas.length - 2].texto_empresa || "";
+}
+// ---------- Precarga al crear ronda nueva ----------
+function precargarRondaComite(art, ronda) {
+  const rondas = art.rondas || [];
+  const idx = rondas.indexOf(ronda);
+  if (idx <= 0) {
+    ronda.propuesta_comite = art.texto_boe || "";
+  } else {
+    ronda.propuesta_comite = rondas[idx - 1].propuesta_comite || "";
+  }
+  ronda.texto_empresa = "";
+}
+// ---------- Modal para ver el texto BOE original ----------
+// Resuelve rutas de recursos (data/...) declaradas en los JSON respecto a la raiz
+// del proyecto. app.js se sirve desde /app/, asi que hay que subir un nivel.
+function urlRecurso(ruta) {
+  if (!ruta) return ruta;
+  if (/^https?:\/\//i.test(ruta) || ruta.startsWith("/")) return ruta;
+  return "../" + ruta.replace(/^\.\//, "");
+}
+function abrirModalBoe(art) {
+  const existente = document.getElementById("modal-boe");
+  if (existente) existente.remove();
+  const overlay = document.createElement("div");
+  overlay.id = "modal-boe";
+  overlay.className = "modal-overlay";
+  const caja = document.createElement("div");
+  caja.className = "modal-caja";
+  caja.setAttribute("role", "dialog");
+  caja.setAttribute("aria-modal", "true");
+  const cab = document.createElement("div");
+  cab.className = "modal-cabecera";
+  const titulo = document.createElement("h3");
+  titulo.textContent = `Artículo ${art.numero_original} — ${art.titulo || ""} (texto BOE)`;
+  cab.appendChild(titulo);
+  const btnCerrar = document.createElement("button");
+  btnCerrar.type = "button";
+  btnCerrar.className = "modal-cerrar";
+  btnCerrar.setAttribute("aria-label", "Cerrar");
+  btnCerrar.textContent = "✕";
+  cab.appendChild(btnCerrar);
+  caja.appendChild(cab);
+  const cuerpo = document.createElement("div");
+  cuerpo.className = "modal-cuerpo texto";
+  if (art.texto_boe_url) {
+    cuerpo.textContent = "Cargando…";
+    fetch(urlRecurso(art.texto_boe_url))
+      .then((r) => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.text();
+      })
+      .then((html) => { cuerpo.innerHTML = html; })
+      .catch((e) => {
+        cuerpo.textContent = "No se pudo cargar el texto BOE (" + e.message + ").";
+      });
+  } else {
+    cuerpo.innerHTML = (art.texto_boe || "(Sin texto BOE cargado)").replace(/\n/g, "<br>");
+  }
+  caja.appendChild(cuerpo);
+  overlay.appendChild(caja);
+  document.body.appendChild(overlay);
+  const cerrar = () => overlay.remove();
+  btnCerrar.addEventListener("click", cerrar);
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) cerrar(); });
+  const onEsc = (e) => {
+    if (e.key === "Escape") { overlay.remove(); document.removeEventListener("keydown", onEsc); }
+  };
+  document.addEventListener("keydown", onEsc);
+  btnCerrar.focus();
+}
+
+// ---------- Exportar a Word (.doc HTML con marcas para importar) ----------
+function _escaparHtml(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+function _estadoArticulo(art) {
+  const rondas = art.rondas || [];
+  const ultima = rondas[rondas.length - 1];
+  const propuesta = ultima ? (ultima.propuesta_comite || "") : (art.texto_boe || "");
+  const respuesta = ultima ? (ultima.texto_empresa || "") : "";
+  return { propuesta, respuesta, acordado: !!art.acuerdo, textoAcordado: art.texto_acordado || "" };
+}
+async function exportarWord() {
+  if (!ALL_ARTICLES || !ALL_ARTICLES.length) { await uiAlert("No hay artículos cargados."); return; }
+  const fecha = new Date();
+  const fechaLarga = fecha.toLocaleDateString("es-ES", { day: "2-digit", month: "long", year: "numeric" });
+  const fechaArchivo =
+    String(fecha.getFullYear()) +
+    String(fecha.getMonth() + 1).padStart(2, "0") +
+    String(fecha.getDate()).padStart(2, "0");
+  const enNegociacion = [];
+  const acordados = [];
+  ALL_ARTICLES.forEach((art) => {
+    const est = _estadoArticulo(art);
+    if (est.acordado) acordados.push({ art, est });
+    else enNegociacion.push({ art, est });
+  });
+  const tituloArticulo = (art) => {
+    const num = art.numero_original || ("Artículo " + (art.numero || "?"));
+    return `${_escaparHtml(num)} — ${_escaparHtml(art.titulo || "")}`;
+  };
+  const renderizarSeccion1 = () => {
+    if (!enNegociacion.length) return "<p class=\"vacio\">No hay artículos en negociación.</p>";
+    return enNegociacion.map(({ art, est }) => {
+      const tienePropuesta = est.propuesta && est.propuesta.trim();
+      const propuestaHtml = tienePropuesta
+        ? est.propuesta
+        : "<span class=\"vacio\">(Sin propuesta del comité todavía)</span>";
+      const tieneRespuesta = est.respuesta && est.respuesta.trim();
+      const respuestaHtml = tieneRespuesta
+        ? est.respuesta
+        : "<span class=\"placeholder\">Escriba aquí la respuesta de la empresa&hellip;</span>";
+      return `
+<div class="art-bloque">
+  <p class="art-titulo">${tituloArticulo(art)}</p>
+  <p class="etiqueta">Propuesta del comité</p>
+  <div class="propuesta-comite">${propuestaHtml}</div>
+  <p class="etiqueta">Respuesta de la empresa</p>
+  <div class="respuesta-empresa" data-art="${art.numero_original}" data-campo="respuesta">${respuestaHtml}</div>
+</div>`;
+    }).join("\n");
+  };
+  const renderizarSeccion2 = () => {
+    if (!acordados.length) return "<p class=\"vacio\">Aún no hay artículos acordados.</p>";
+    return acordados.map(({ art, est }) => {
+      const contenido = (est.textoAcordado && est.textoAcordado.trim()) ? est.textoAcordado : est.respuesta;
+      const body = (contenido && contenido.trim()) ? contenido : "<span class=\"vacio\">(Sin texto acordado)</span>";
+      return `
+<div class="art-bloque">
+  <p class="art-titulo">${tituloArticulo(art)}</p>
+  <p class="etiqueta">Texto acordado</p>
+  <div class="texto-acordado" data-art="${art.numero_original}" data-campo="acordado">${body}</div>
+</div>`;
+    }).join("\n");
+  };
+  const estilos = `
+    @page { size: A4; margin: 2cm 2cm; }
+    body { font-family: Calibri, "Segoe UI", Arial, sans-serif; font-size: 11pt; color: #1a1a1a; line-height: 1.4; }
+    h1 { font-size: 17pt; font-weight: bold; margin: 0 0 3pt 0; color: #000; }
+    h2 { font-size: 13pt; font-weight: bold; margin: 16pt 0 8pt 0; color: #000;
+         padding-top: 6pt; border-top: 1pt solid #000; page-break-before: auto; }
+    h2.seccion2 { page-break-before: always; }
+    .cab { border-bottom: 0.5pt solid #666; padding-bottom: 5pt; margin-bottom: 10pt; }
+    .cab .meta { font-size: 10pt; color: #444; margin-top: 2pt; }
+    .instrucciones { font-size: 10pt; color: #333; font-style: italic; margin: 6pt 0 4pt 0; }
+    .instrucciones b { font-style: normal; }
+    .art-bloque { margin: 8pt 0 14pt 0; }
+    .art-titulo { font-weight: bold; font-size: 11.5pt; margin: 0 0 4pt 0; color: #000;
+                  border-bottom: 0.5pt solid #999; padding-bottom: 2pt; }
+    .etiqueta { font-size: 9pt; font-weight: bold; text-transform: uppercase; letter-spacing: 0.4pt;
+                color: #555; margin: 6pt 0 2pt 0; }
+    .propuesta-comite { background: #f3f3f3; padding: 6pt 9pt; }
+    .respuesta-empresa { border: 1pt solid #b0b0b0; background: #fff; padding: 6pt 9pt; min-height: 46pt; }
+    .texto-acordado { padding: 4pt 0; }
+    .vacio { color: #888; font-style: italic; }
+    .placeholder { color: #999; font-style: italic; }
+  `;
+  const html = `<!DOCTYPE html>
+<html lang="es" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
+<head>
+<meta charset="utf-8">
+<title>I Convenio Cardtronics — Estado de negociación</title>
+<style>${estilos}</style>
+</head>
+<body>
+<div class="cab">
+  <h1>I Convenio Colectivo Cardtronics</h1>
+  <div class="meta">Estado de negociación · ${fechaLarga}</div>
+</div>
+<p class="instrucciones">
+  Documento de trabajo entre el comité y la empresa. Las respuestas de la empresa se escriben dentro del recuadro que sigue a &laquo;Respuesta de la empresa&raquo;.
+  <b>Guarde el archivo en formato .doc, conservando el nombre, para poder registrar su respuesta.</b>
+</p>
+<h2>1. Artículos en negociación</h2>
+${renderizarSeccion1()}
+<h2 class="seccion2">2. Artículos acordados</h2>
+${renderizarSeccion2()}
+</body>
+</html>`;
+  const blob = new Blob(["\ufeff", html], { type: "application/msword;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `I_Convenio_Cardtronics_${fechaArchivo}.doc`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+// ---------- Arranque ----------
+document.addEventListener("DOMContentLoaded", async () => {
+  const status = document.getElementById("status-info");
+  try {
+    await cargarArticulos();
+    renderLista();
+    status.textContent = `${ALL_ARTICLES.length} artículos cargados`;
+  } catch (err) {
+    console.error(err);
+    status.textContent = "Error cargando datos (abre con servidor local, ver README)";
+  }
+  const btnExp = document.getElementById("btn-exportar");
+  const btnImp = document.getElementById("btn-importar");
+  if (btnExp) btnExp.addEventListener("click", (window.exportarDocxNativo || exportarWord));
+});
+// ---------- Comparador a doble panel ----------
+// Abre el modal con dos selectores independientes. Opciones por panel:
+//   - Texto BOE (solo lectura)
+//   - Ronda activa · Comité (editable → escribe en ronda activa)
+//   - Ronda activa · Empresa (editable → escribe en ronda activa)
+//   - Ronda N · Comité / Empresa (histórico, solo lectura)
+function opcionesComparador(art) {
+  const opts = [];
+  opts.push({ id: "boe", etiqueta: "Texto BOE (referencia)", editable: false });
+  const rondas = art.rondas || [];
+  const ultima = rondas[rondas.length - 1];
+  if (ultima) {
+    opts.push({
+      id: "activa-comite",
+      etiqueta: `Ronda ${ultima.numero} · Comité (editable)`,
+      editable: true,
+      campo: "propuesta_comite",
+    });
+    opts.push({
+      id: "activa-empresa",
+      etiqueta: `Ronda ${ultima.numero} · Empresa (editable)`,
+      editable: true,
+      campo: "texto_empresa",
+    });
+    // Histórico (todas las anteriores)
+    for (let i = 0; i < rondas.length - 1; i++) {
+      const r = rondas[i];
+      opts.push({
+        id: `r${r.numero}-comite`,
+        etiqueta: `Ronda ${r.numero} · Comité (histórico)`,
+        editable: false,
+        valor: r.propuesta_comite || "",
+      });
+      opts.push({
+        id: `r${r.numero}-empresa`,
+        etiqueta: `Ronda ${r.numero} · Empresa (histórico)`,
+        editable: false,
+        valor: r.texto_empresa || "",
+      });
+    }
+  }
+  return opts;
+}
+function valorDeOpcion(art, opcionId) {
+  if (opcionId === "boe") return art.texto_boe || "";
+  const rondas = art.rondas || [];
+  const ultima = rondas[rondas.length - 1];
+  if (opcionId === "activa-comite") {
+    const guardado = ultima ? (ultima.propuesta_comite || "") : "";
+    // Si está vacío, mostrar el valor inicial (BOE en ronda 1, propuesta anterior en ronda N)
+    return guardado.trim() ? guardado : valorInicialComite(art);
+  }
+  if (opcionId === "activa-empresa") return ultima ? (ultima.texto_empresa || "") : "";
+  const m = opcionId.match(/^r(\d+)-(comite|empresa)$/);
+  if (m) {
+    const num = parseInt(m[1], 10);
+    const campo = m[2] === "comite" ? "propuesta_comite" : "texto_empresa";
+    const r = rondas.find((x) => x.numero === num);
+    return r ? (r[campo] || "") : "";
+  }
+  return "";
+}
+function esEditableOpcion(opcionId) {
+  return opcionId === "activa-comite" || opcionId === "activa-empresa";
+}
+function abrirComparador(art, ladoInicial) {
+  const modal = document.getElementById("comparador-modal");
+  if (!modal) return;
+  // Garantizar que exista la ronda activa (ronda 1 precargada con BOE)
+  // para que el comparador muestre los paneles editables desde el primer "
+  if (!art.rondas || !art.rondas.length) {
+    art.rondas = art.rondas || [];
+    const r1 = { numero: 1, propuesta_comite: "", texto_empresa: "" };
+    precargarRondaComite(art, r1);
+    art.rondas.push(r1);
+    persistirArticulo(art);
+    renderLista();
+  }
+  const opts = opcionesComparador(art);
+  if (!opts.length) return;
+  // Estado local de cada panel.
+  // El panel izquierdo es el "foco": lo que estabas editando.
+  // El panel derecho es la "referencia": algo útil, nunca vacío por defecto.
+  const foco = ladoInicial || "boe";
+  let refPorDefecto;
+  if (foco === "activa-comite") {
+    const rondas = art.rondas || [];
+    const ultima = rondas[rondas.length - 1];
+    const empresaTieneTexto = ultima && (ultima.texto_empresa || "").trim();
+    refPorDefecto = empresaTieneTexto ? "activa-empresa" : "boe";
+  } else if (foco === "activa-empresa") {
+    const rondas = art.rondas || [];
+    const ultima = rondas[rondas.length - 1];
+    const comiteTieneTexto = ultima && (ultima.propuesta_comite || "").trim();
+    refPorDefecto = comiteTieneTexto ? "activa-comite" : "boe";
+  } else {
+    refPorDefecto = opts.find((o) => o.id !== foco)?.id || foco;
+  }
+  let estado = {
+    izq: foco,
+    der: refPorDefecto,
+  };
+  const paneles = {
+    izq: modal.querySelector('.comparador-panel[data-lado="izq"]'),
+    der: modal.querySelector('.comparador-panel[data-lado="der"]'),
+  };
+  const titulo = modal.querySelector("#comparador-titulo");
+  if (titulo) {
+    titulo.textContent = `Editor · Art. ${art.numero_original} — ${art.titulo || ""}`;
+  }
+  const pintarPanel = (lado) => {
+    const panel = paneles[lado];
+    if (!panel) return;
+    const select = panel.querySelector(".comparador-selector");
+    const ta = panel.querySelector(".comparador-textarea");
+    const btnRest = panel.querySelector(".comparador-restaurar");
+    const meta = panel.querySelector(".comparador-meta");
+    // Rellenar el selector solo la primera vez (o si dijere el número de opciones)
+    const necesitaRelleno =
+      select.dataset.relleno !== String(opts.length) ||
+      select.options.length !== opts.length;
+    if (necesitaRelleno) {
+      select.innerHTML = "";
+      opts.forEach((o) => {
+        const opt = document.createElement("option");
+        opt.value = o.id;
+        opt.textContent = o.etiqueta;
+        select.appendChild(opt);
+      });
+      select.dataset.relleno = String(opts.length);
+    }
+    select.value = estado[lado];
+    const valor = valorDeOpcion(art, estado[lado]);
+    const editable = esEditableOpcion(estado[lado]);
+    // Nodos duales creados la primera vez que se pinta este panel
+    if (!panel._ricoView) {
+      const rv = document.createElement("div");
+      rv.className = "comparador-rico-view";
+      ta.parentNode.insertBefore(rv, ta.nextSibling);
+      panel._ricoView = rv;
+      ta.style.display = "none";
+    }
+    if (!panel._ricoEditor) {
+      const ed = crearEditorRico({
+        placeholder: "",
+        htmlInicial: "",
+        onInput: (html) => aplicarCambio(lado, html),
+      });
+      ed.wrap.classList.add("comparador-rico-editor");
+      panel._ricoView.parentNode.insertBefore(ed.wrap, panel._ricoView);
+      panel._ricoEditor = ed;
+    }
+    const rv = panel._ricoView;
+    const ed = panel._ricoEditor;
+    ta.value = ""; // el textarea queda oculto, no se usa
+    if (editable) {
+      rv.style.display = "none";
+      ed.wrap.style.display = "";
+      if (ed.edit.innerHTML !== valor) ed.edit.innerHTML = valor;
+      ed.edit.contentEditable = "true";
+      ed.wrap.classList.remove("solo-lectura");
+    } else {
+      ed.wrap.style.display = "none";
+      rv.style.display = "";
+      rv.innerHTML = valor || "<em>(vacío)</em>";
+      // Si es BOE con URL y aún no está cargado, pedirlo ahora y cachearlo
+      if (estado[lado] === "boe" && art.texto_boe_url && !art.texto_boe) {
+        rv.innerHTML = "<em>Cargando…</em>";
+        fetch(urlRecurso(art.texto_boe_url))
+          .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+          .then((html) => {
+            art.texto_boe = html;
+            if (estado[lado] === "boe" && !esEditableOpcion("boe")) {
+              rv.innerHTML = html;
+            }
+          })
+          .catch((e) => {
+            rv.innerHTML = "<em>No se pudo cargar el texto BOE (" + e.message + ").</em>";
+          });
+      }
+    }
+    if (editable) {
+      btnRest.hidden = false;
+      btnRest.onclick = async () => {
+        const valorIni =
+          estado[lado] === "activa-comite"
+            ? valorInicialComite(art)
+            : valorInicialEmpresa(art);
+        if (ed.edit.innerHTML === valorIni) return;
+        const texto = ed.edit.textContent || "";
+        if (texto.trim() && !(await uiConfirm("Se perderán los cambios de esta ronda. ¿Restaurar el texto inicial?"))) return;
+        ed.edit.innerHTML = valorIni;
+        ed.edit.focus();
+        aplicarCambio(lado, ed.edit.innerHTML);
+      };
+    } else {
+      btnRest.hidden = true;
+      btnRest.onclick = null;
+    }
+    meta.textContent = editable
+      ? "Editable · los cambios se guardan en la ronda activa"
+      : "Solo lectura";
+  };
+  const aplicarCambio = (lado, valor) => {
+    const op = estado[lado];
+    if (!esEditableOpcion(op)) return;
+    let rondas = art.rondas || [];
+    if (!rondas.length) {
+      art.rondas = rondas = [];
+      const r1 = { numero: 1, propuesta_comite: "", texto_empresa: "" };
+      precargarRondaComite(art, r1);
+      rondas.push(r1);
+    }
+    const ultima = rondas[rondas.length - 1];
+    if (op === "activa-comite") {
+      ultima.propuesta_comite = valor;
+    } else {
+      ultima.texto_empresa = valor;
+    }
+    persistirArticulo(art);
+    renderLista();
+    actualizarBotonesRonda(art);
+    // Refrescar el otro panel si apunta a la misma opción (para ver el cambio en vivo)
+    const otro = lado === "izq" ? "der" : "izq";
+    if (estado[otro] === op) {
+      const p = paneles[otro];
+      if (p && p._ricoEditor && document.activeElement !== p._ricoEditor.edit) {
+        if (p._ricoEditor.edit.innerHTML !== valor) {
+          p._ricoEditor.edit.innerHTML = valor;
+        }
+      }
+      if (p && p._ricoView) {
+        p._ricoView.innerHTML = valor || "<em>(vacío)</em>";
+      }
+    }
+  };
+  // Enganchar eventos (una sola vez por apertura)
+  ["izq", "der"].forEach((lado) => {
+    const panel = paneles[lado];
+    if (!panel) return;
+    const select = panel.querySelector(".comparador-selector");
+    const ta = panel.querySelector(".comparador-textarea");
+    select.onchange = () => {
+      estado[lado] = select.value;
+      pintarPanel(lado);
+    };
+    ta.oninput = () => aplicarCambio(lado, ta.value);
+  });
+  pintarPanel("izq");
+  pintarPanel("der");
+  // Abrir
+  modal.hidden = false;
+  modal.setAttribute("aria-hidden", "false");
+  document.body.style.overflow = "hidden";
+  // Cierre
+  const cerrar = () => {
+    // Refrescar el panel principal por si desde el modal se editó la ronda activa.
+    try { renderDetalle(art); } catch (e) { console.warn("renderDetalle al cerrar modal:", e); }
+    renderLista();
+    actualizarBotonesRonda(art);
+    modal.hidden = true;
+    modal.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = "";
+    document.removeEventListener("keydown", onEsc);
+  };
+  const onEsc = (e) => {
+    if (e.key === "Escape") cerrar();
+  };
+  document.addEventListener("keydown", onEsc);
+  const btnCerrar = modal.querySelector(".comparador-cerrar");
+  if (btnCerrar) btnCerrar.onclick = cerrar;
+  const backdrop = modal.querySelector(".comparador-backdrop");
+  if (backdrop) backdrop.onclick = cerrar;
+}
+
+// ---------- Modal "Nuevo texto acordado" ----------
+function abrirModalAcordado(art, textoInicial) {
+  const previo = document.getElementById("modal-acordado");
+  if (previo) previo.remove();
+  const overlay = document.createElement("div");
+  overlay.id = "modal-acordado";
+  overlay.className = "modal-overlay";
+  const caja = document.createElement("div");
+  caja.className = "modal-caja modal-acordado";
+  caja.setAttribute("role", "dialog");
+  caja.setAttribute("aria-modal", "true");
+  const cab = document.createElement("div");
+  cab.className = "modal-cabecera";
+  const h = document.createElement("h3");
+  h.textContent = `Nuevo texto acordado · Art. ${art.numero_original}`;
+  cab.appendChild(h);
+  const cerrar = document.createElement("button");
+  cerrar.type = "button";
+  cerrar.className = "modal-cerrar";
+  cerrar.setAttribute("aria-label", "Cerrar");
+  cerrar.textContent = "✕";
+  cab.appendChild(cerrar);
+  caja.appendChild(cab);
+  const cuerpo = document.createElement("div");
+  cuerpo.className = "modal-cuerpo";
+  const ayuda = document.createElement("p");
+  ayuda.className = "modal-acordado-ayuda";
+  ayuda.textContent = "Revisa el texto. Puedes retocarlo antes de confirmar. Al guardar, el artículo pasa a ACORDADO.";
+  cuerpo.appendChild(ayuda);
+  const ta = document.createElement("textarea");
+  ta.className = "modal-acordado-textarea";
+  ta.value = textoInicial || "";
+  ta.rows = 14;
+  ta.spellcheck = true;
+  ta.lang = "es";
+  cuerpo.appendChild(ta);
+  const pie = document.createElement("div");
+  pie.className = "modal-acordado-pie";
+  const btnCancelar = document.createElement("button");
+  btnCancelar.type = "button";
+  btnCancelar.className = "btn-secundario";
+  btnCancelar.textContent = "Cancelar";
+  pie.appendChild(btnCancelar);
+  const btnGuardar = document.createElement("button");
+  btnGuardar.type = "button";
+  btnGuardar.className = "btn-primario";
+  btnGuardar.textContent = "✔ Guardar acuerdo";
+  btnGuardar.disabled = !ta.value.trim();
+  ta.addEventListener("input", () => {
+    btnGuardar.disabled = !ta.value.trim();
+  });
+  pie.appendChild(btnGuardar);
+  cuerpo.appendChild(pie);
+  caja.appendChild(cuerpo);
+  overlay.appendChild(caja);
+  document.body.appendChild(overlay);
+  const cerrarModal = () => {
+    document.removeEventListener("keydown", onKey);
+    overlay.remove();
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") cerrarModal();
+  };
+  document.addEventListener("keydown", onKey);
+  cerrar.addEventListener("click", cerrarModal);
+  btnCancelar.addEventListener("click", cerrarModal);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) cerrarModal();
+  });
+  btnGuardar.addEventListener("click", () => {
+    const texto = ta.value.trim();
+    if (!texto) return;
+    art.texto_acordado = texto;
+    art.acuerdo = true;
+    persistirArticulo(art);
+    renderLista();
+    renderDetalle(art);
+    cerrarModal();
+  });
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+// ============================================================
+//  Extras: exportar pendientes a PDF + copia portátil (backup)
+// ============================================================
+function _esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function _nl2br(s) {
+  return _esc(s).replace(/\r?\n/g, "<br>");
+}
+function exportarPendientesPDF() {
+  const pendientes = ALL_ARTICLES.filter((a) => estadoDe(a) !== "ACORDADO");
+  if (pendientes.length === 0) {
+    alert("No hay artículos pendientes: todo está acordado.");
+    return;
+  }
+  const porEstado = { PENDIENTE: 0, PROPUESTO: 0, RESPONDIDO: 0 };
+  pendientes.forEach((a) => { porEstado[estadoDe(a)] = (porEstado[estadoDe(a)] || 0) + 1; });
+  const fecha = new Date().toLocaleString("es-ES");
+  const filas = pendientes.map((art) => {
+    const estado = estadoDe(art);
+    const ronda = rondaActiva(art);
+    const propuesta = ronda && ronda.propuesta_comite ? ronda.propuesta_comite : "";
+    const respuesta = ronda && ronda.texto_empresa ? ronda.texto_empresa : "";
+    const prioridad = art.prioridad || "MEDIA";
+    return (
+      '<section class="art">' +
+        '<h2>' +
+          (art.tipo === "anexo" ? "Anexo " : "Artículo ") + _esc(art.numero_original) +
+          " — " + _esc(art.titulo || "") +
+        '</h2>' +
+        '<p class="meta"><strong>Estado:</strong> ' + _esc(estado) +
+          ' · <strong>Prioridad:</strong> ' + _esc(prioridad) +
+          ' · <strong>Rondas:</strong> ' + (art.rondas ? art.rondas.length : 0) +
+        '</p>' +
+        (propuesta
+          ? '<p class="lbl">Propuesta del comité:</p><div class="box">' + _nl2br(propuesta) + '</div>'
+          : '<p class="lbl">Propuesta del comité: <em>(sin propuesta todavía)</em></p>') +
+        (respuesta
+          ? '<p class="lbl">Respuesta de la empresa:</p><div class="box emp">' + _nl2br(respuesta) + '</div>'
+          : '') +
+        (art.notas_internas
+          ? '<p class="lbl">Notas internas:</p><div class="box nota">' + _nl2br(art.notas_internas) + '</div>'
+          : '') +
+      '</section>'
+    );
+  }).join("");
+  const html =
+    '<!doctype html><html lang="es"><head><meta charset="utf-8">' +
+    '<title>Pendientes — Negociación Cardtronics</title>' +
+    '<style>' +
+    '@page{size:A4;margin:18mm 16mm}' +
+    'body{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#111;line-height:1.35}' +
+    'h1{font-size:16pt;margin:0 0 4px}' +
+    '.sub{font-size:9pt;color:#555;margin:0 0 14px;border-bottom:1px solid #ccc;padding-bottom:8px}' +
+    '.resumen{display:flex;gap:16px;font-size:9.5pt;margin-bottom:14px}' +
+    '.resumen span{padding:2px 8px;border:1px solid #ddd;border-radius:4px}' +
+    '.art{page-break-inside:avoid;margin-bottom:14px;border-bottom:1px dashed #bbb;padding-bottom:10px}' +
+    '.art h2{font-size:12pt;margin:0 0 4px;color:#1a3a6c}' +
+    '.meta{font-size:9pt;color:#444;margin:0 0 6px}' +
+    '.lbl{font-size:9.5pt;font-weight:bold;margin:6px 0 2px}' +
+    '.box{background:#f5f7fa;border-left:3px solid #888;padding:6px 8px;font-size:10pt}' +
+    '.box.emp{background:#fff4e6;border-left-color:#c07000}' +
+    '.box.nota{background:#f0f7f0;border-left-color:#3a7a3a;font-style:italic}' +
+    '@media print{.no-print{display:none}}' +
+    '</style></head><body>' +
+    '<h1>Negociación I Convenio Cardtronics — Pendientes</h1>' +
+    '<p class="sub">Generado: ' + _esc(fecha) + ' · Total pendientes: ' + pendientes.length + '</p>' +
+    '<div class="resumen">' +
+      '<span>PENDIENTE: ' + porEstado.PENDIENTE + '</span>' +
+      '<span>PROPUESTO: ' + porEstado.PROPUESTO + '</span>' +
+      '<span>RESPONDIDO: ' + porEstado.RESPONDIDO + '</span>' +
+    '</div>' +
+    '<p class="no-print" style="font-size:9pt;color:#666">Si no se abre el diálogo de impresión, pulsa Ctrl+P (o ⌘+P) y elige "Guardar como PDF".</p>' +
+    filas +
+    '<script>window.addEventListener("load",function(){setTimeout(function(){window.print()},300)})<\/script>' +
+    '</body></html>';
+  const w = window.open("", "_blank");
+  if (!w) { alert("El navegador bloqueó la ventana. Permite las ventanas emergentes para esta página."); return; }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+function exportarCopia() {
+  const mapa = cargarDeStorage();
+  const total = Object.keys(mapa).length;
+  if (total === 0) {
+    alert("Aún no hay datos que exportar. Trabaja un poco en la app y vuelve a intentarlo.");
+    return;
+  }
+  const payload = {
+    _meta: {
+      app: "comite-cardtronics-negociacion",
+      version: 1,
+      exportado: new Date().toISOString(),
+      articulos: total
+    },
+    datos: mapa
+  };
+  const ahora = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const nombre = "cardtronics-copia-" +
+    ahora.getFullYear() + pad(ahora.getMonth() + 1) + pad(ahora.getDate()) + "-" +
+    pad(ahora.getHours()) + pad(ahora.getMinutes()) + pad(ahora.getSeconds()) + ".json";
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+function importarCopia(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    let obj;
+    try {
+      obj = JSON.parse(reader.result);
+    } catch (e) {
+      alert("El fichero no es un JSON válido.");
+      return;
+    }
+    const datos = obj && obj.datos ? obj.datos : obj;
+    if (!datos || typeof datos !== "object" || Array.isArray(datos)) {
+      alert("El fichero no tiene el formato esperado.");
+      return;
+    }
+    const n = Object.keys(datos).length;
+    const ok = confirm(
+      "Se van a restaurar " + n + " artículos desde el fichero.\n" +
+      "Esto REEMPLAZA los datos actuales del navegador.\n\n¿Continuar?"
+    );
+    if (!ok) return;
+    if (guardarEnStorage(datos)) {
+      alert("Copia restaurada. La página se recargará.");
+      location.reload();
+    } else {
+      alert("No se pudo guardar la copia en el navegador (¿cuota llena?).");
+    }
+  };
+  reader.readAsText(file);
+}
+(function engancharExtras() {
+  function init() {
+    const btnPdf = document.getElementById("btn-pendientes-pdf");
+    const btnExp = document.getElementById("btn-copia-export");
+    const btnImp = document.getElementById("btn-copia-import");
+    const inputImp = document.getElementById("copia-file-input");
+    if (btnPdf) btnPdf.addEventListener("click", exportarPendientesPDF);
+    if (btnExp) btnExp.addEventListener("click", exportarCopia);
+    if (btnImp && inputImp) {
+      btnImp.addEventListener("click", () => inputImp.click());
+      inputImp.addEventListener("change", (e) => {
+        const f = e.target.files && e.target.files[0];
+        importarCopia(f);
+        e.target.value = "";
+      });
+    }
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

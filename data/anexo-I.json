@@ -1,0 +1,15 @@
+{
+  "id": "anexo-i",
+  "titulo": "Anexo I — Tablas salariales",
+  "columnas": ["Grupo profesional", "2026 (€)", "2027 (€)", "2028 (€)", "2029 (€)", "Antigüedad (%)"],
+  "filas": [
+    { "grupo": "01. Aprendiz", "valores": ["18.000,00","18.000,00","18.000,00","18.000,00","1,62"] },
+    { "grupo": "02. Auxiliar y Técnico de Campo I", "valores": ["18.000,00","18.360,00","18.727,20","19.101,74","1,62"] },
+    { "grupo": "03. Asistente y Técnico de Campo II", "valores": ["19.000,00","19.380,00","19.767,60","20.162,95","1,60"] },
+    { "grupo": "04. Analista y Técnico de Campo III", "valores": ["20.500,00","20.910,00","21.328,20","21.754,76","1,50"] },
+    { "grupo": "05. Especialistas y Técnico de Campo IV", "valores": ["21.400,00","21.828,00","22.264,56","22.709,85","1,50"] },
+    { "grupo": "06. Consultor y Analistas Senior", "valores": ["24.800,00","25.296,00","25.801,92","26.317,96","1,30"] },
+    { "grupo": "07. Supervisor y Jefes", "valores": ["27.500,00","28.050,00","28.611,00","29.183,22","1,15"] },
+    { "grupo": "08. Gerentes y Expertos", "valores": ["32.500,00","33.150,00","33.813,00","34.489,26","1,00"] }
+  ]
+}

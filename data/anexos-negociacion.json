@@ -1,0 +1,20 @@
+[
+  {
+    "id": "anexo-i",
+    "tipo": "anexo",
+    "numero_original": "ANEXO I",
+    "titulo": "Anexo I",
+    "texto_boe": "",
+    "prioridad": "MEDIA",
+    "texto_boe_url": "data/anexo-I-cuerpo.html"
+  },
+  {
+    "id": "anexo-ii",
+    "tipo": "anexo",
+    "numero_original": "ANEXO II",
+    "titulo": "Anexo II",
+    "texto_boe": "",
+    "prioridad": "MEDIA",
+    "texto_boe_url": "data/anexo-II-cuerpo.html"
+  }
+]
