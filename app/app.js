@@ -1422,11 +1422,9 @@ function importarCopia(file) {
 }
 (function engancharExtras() {
   function init() {
-    const btnPdf = document.getElementById("btn-pendientes-pdf");
     const btnExp = document.getElementById("btn-copia-export");
     const btnImp = document.getElementById("btn-copia-import");
     const inputImp = document.getElementById("copia-file-input");
-    if (btnPdf) btnPdf.addEventListener("click", exportarPendientesPDF);
     if (btnExp) btnExp.addEventListener("click", exportarCopia);
     if (btnImp && inputImp) {
       btnImp.addEventListener("click", () => inputImp.click());
