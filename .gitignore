@@ -1,14 +1,12 @@
-# Backups (snapshots completos .tar.gz)
+# Backups locales (no subir a GitHub)
 backups/
-# Node
+*.bak-*
+*.bak
+# Dependencias (por si algún día se añaden)
 node_modules/
-# Temporales y sistema
-.tmp-audit/
+# Basura del sistema
 .DS_Store
 Thumbs.db
-*.swp
-*~
-# Copias sueltas
-*.orig
-*.bak
-*.bak-*
+
+# Auditorías temporales de desarrollo
+.tmp-audit/

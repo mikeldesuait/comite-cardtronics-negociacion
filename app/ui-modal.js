@@ -66,6 +66,7 @@
         els.btnCancelar.hidden = true;
       }
       els.btnAceptar.textContent = opts.textoAceptar || "Aceptar";
+      els.btnAceptar.className = opts.peligro ? "btn-peligro" : "btn-primario";
       // Reemplazamos listeners para no acumular
       const nuevoAceptar = () => cerrar(true);
       const nuevoCancelar = () => cerrar(false);

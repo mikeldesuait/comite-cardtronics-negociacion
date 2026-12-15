@@ -77,13 +77,80 @@
       return {};
     }
   }
+  // ---------- sanitizador de HTML mínimo ----------
+  // Solo deja pasar etiquetas seguras y estilos de color de fuente/fondo.
+  function sanitizarHtmlFragmento(html) {
+    const doc = new DOMParser().parseFromString("<div>" + html + "</div>", 'text/html');
+    const raiz = doc.body.firstChild;
+    if (!raiz) return "";
+    const ETIQ_OK = new Set(['P','BR','STRONG','B','EM','I','U','S','SPAN','TABLE','THEAD','TBODY','TR','TH','TD']);
+    const propsStyleOK = ['color','background'];
+    const limpiar = (nodo) => {
+      if (nodo.nodeType === 3) return; // texto — OK
+      if (nodo.nodeType !== 1) { nodo.remove(); return; }
+      const tag = nodo.tagName;
+      if (!ETIQ_OK.has(tag)) {
+        // Reemplaza por sus hijos (unwrap): conserva el texto interno.
+        const frag = doc.createDocumentFragment();
+        while (nodo.firstChild) frag.appendChild(nodo.firstChild);
+        nodo.replaceWith(frag);
+        return;
+      }
+      // Limpiar atributos: solo style limitado
+      Array.from(nodo.attributes).forEach((a) => {
+        if (a.name !== "style") nodo.removeAttribute(a.name);
+      });
+      const st = nodo.getAttribute("style");
+      if (st) {
+        // Filtrar declaraciones CSS de color/background
+        const kept = st.split(";").map(x => x.trim()).filter(Boolean).filter((decl) => {
+          const k = decl.split(":")[0].trim().toLowerCase();
+          return propsStyleOK.includes(k);
+        });
+        if (kept.length) nodo.setAttribute("style", kept.join("; "));
+        else nodo.removeAttribute("style");
+      }
+      // Recorrer hijos
+      Array.from(nodo.childNodes).forEach(limpiar);
+    };
+    Array.from(raiz.childNodes).forEach(limpiar);
+    return raiz.innerHTML;
+  }
+  function htmlSanitizadoDeBloque(bloque) {
+    if (bloque && bloque.tagName === 'TABLE') {
+      // Preservar la <table> exterior: el innerHTML de un <table> solo
+      // contiene <tr>... y sin envoltura el parser los descarta.
+      return sanitizarHtmlFragmento(bloque.outerHTML || "");
+    }
+    const inner = bloque.innerHTML || "";
+    return sanitizarHtmlFragmento(inner);
+  }
   function escribirStorage(mapa) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(mapa));
   }
   // ---------- parseo DOCX → HTML ----------
   async function docxAHtml(file) {
     const arrayBuffer = await file.arrayBuffer();
+    // 1) Parser propio (conserva negrita, cursiva, subrayado, tachado, color, fondo).
+    //    Usa JSZip que ya está cargado en index.html.
+    if (window.DocxToHtml && typeof window.DocxToHtml.parseDocx === 'function') {
+      try {
+        const html = await window.DocxToHtml.parseDocx(arrayBuffer.slice(0));
+        if (html && html.trim()) {
+          window.__ultimoHtmlImportado = html;
+          window.__ultimoOrigenImportado = 'parser-propio';
+          console.log('[import-docx] parser propio OK, longitud HTML:', html.length);
+          return html;
+        }
+      } catch (e) {
+        console.warn('[import-docx] parser propio falló, usando Mammoth:', e);
+      }
+    }
+    // 2) Fallback: Mammoth (pierde formato inline más allá de estilos globales).
     const result = await window.mammoth.convertToHtml({ arrayBuffer });
+    window.__ultimoHtmlImportado = result.value || "";
+    window.__ultimoOrigenImportado = 'mammoth-fallback';
+    console.log('[import-docx] usando Mammoth fallback, longitud HTML:', (result.value || "").length);
     return result.value || "";
   }
   // ---------- extracción de respuestas ----------
@@ -162,25 +229,6 @@
         }
         return cur ? cur.nextElementSibling : null;
       };
-      // Convierte una <table> en líneas de texto: celdas separadas por " | ",
-      // filas separadas por \n. Celdas con varios <p> se unen con " / ".
-      const _tablaATexto = (tabla) => {
-        const salida = [];
-        tabla.querySelectorAll('tr').forEach((tr) => {
-          const celdas = Array.from(tr.children).map((td) => {
-            const ps = td.querySelectorAll('p');
-            if (ps.length > 1) {
-              return Array.from(ps)
-                .map((p) => (p.textContent || '').replace(/\u00a0/g, '').trim())
-                .filter(Boolean)
-                .join(' / ');
-            }
-            return (td.textContent || '').replace(/\u00a0/g, '').trim();
-          });
-          if (celdas.some((c) => c)) salida.push(celdas.join(' | '));
-        });
-        return salida;
-      };
       // Índice en parrafos del primer <p> que aparece en un bloque (o del siguiente
       // <p> tras él si el bloque no contiene ninguno). -1 si no se encuentra.
       const _indiceParrafoDeBloque = (bloque) => {
@@ -206,11 +254,20 @@
         if (esAcuerdo(s)) { bloqueFin = bloque; break; }
         if (esTituloArticulo(s)) { bloqueFin = bloque; break; }
         if (bloque.tagName === 'TABLE') {
-          _tablaATexto(bloque).forEach((l) => lineas.push(l));
+          const htmlTabla = htmlSanitizadoDeBloque(bloque);
+          if (htmlTabla) lineas.push(htmlTabla);
         } else if (esLineaAcepto(s)) {
           if (/\[\s*[xX]\s*\]|[☒☑✓]/.test(s)) acepta = true;
         } else if (s) {
-          lineas.push(s);
+          // Si el bloque es un <p>, guardar su HTML sanitizado (conserva
+          // negrita, cursiva, color, subrayado, tachado).
+          // Si no, guardar texto plano como antes.
+          if (bloque.tagName === 'P') {
+            const htmlSan = htmlSanitizadoDeBloque(bloque);
+            lineas.push(htmlSan || s);
+          } else {
+            lineas.push(s);
+          }
         }
         bloque = _siguienteBloque(bloque) || bloque.nextElementSibling;
       }
@@ -230,47 +287,18 @@
       if (!info) { i = k - 1; continue; }
       let respuesta = lineas.join('\n').trim();
       respuesta = limpiarRotulosExport(respuesta);
-      respuesta = convertirTablasPipedATablasHTML(respuesta);
       if (respuesta && respuesta.indexOf(PLACEHOLDER_RESP) !== -1) respuesta = '';
       if (respuesta === PLACEHOLDER_RESP) respuesta = '';
+      if (info.clave === 'ART:23') {
+        console.log('[DBG-23] respuesta HTML (primeros 800):', respuesta.slice(0, 800));
+      }
       salida.push({ clave: info.clave, titulo: info.titulo, respuesta, acepta });
       i = k - 1;
     }
     return salida;
   }
+  window.__extraerRespuestasDebug = extraerRespuestas;
 
-// Convierte bloques de líneas "a | b | c" (≥2 filas consecutivas) en <table> HTML.
-// El resto del texto se mantiene como texto plano (los \n los respeta el editor rico).
-function convertirTablasPipedATablasHTML(texto) {
-  if (!texto || texto.indexOf(" | ") === -1) return texto;
-  const lineas = texto.split("\n");
-  const out = [];
-  let i = 0;
-  while (i < lineas.length) {
-    // ¿Empieza aquí una secuencia de ≥2 líneas con " | "?
-    if (lineas[i].indexOf(" | ") !== -1 && i + 1 < lineas.length && lineas[i+1].indexOf(" | ") !== -1) {
-      let j = i;
-      while (j < lineas.length && lineas[j].indexOf(" | ") !== -1) j++;
-      const filas = lineas.slice(i, j).map(l => l.split(" | ").map(c => c.trim()));
-      const esc = (t) => String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-      let html = "<table><thead><tr>";
-      filas[0].forEach(c => { html += `<th>${esc(c)}</th>`; });
-      html += "</tr></thead><tbody>";
-      for (let r = 1; r < filas.length; r++) {
-        html += "<tr>";
-        filas[r].forEach(c => { html += `<td>${esc(c)}</td>`; });
-        html += "</tr>";
-      }
-      html += "</tbody></table>";
-      out.push(html);
-      i = j;
-    } else {
-      out.push(lineas[i]);
-      i++;
-    }
-  }
-  return out.join("\n");
-}
 
   // Extrae el número de un artículo dado su campo "numero_original" ("Artículo 5")
   function claveDeArticulo(art) {

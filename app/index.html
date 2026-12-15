@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Negociación Convenio Cardtronics</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261215215033">
 </head>
 <body>
   <header class="app-header">
@@ -37,6 +37,7 @@
     <div class="comparador-ventana" role="dialog" aria-modal="true" aria-labelledby="comparador-titulo">
       <div class="comparador-cabecera">
         <h2 id="comparador-titulo">Comparar</h2>
+        <label class="comparador-no-mod" title="Aceptar el texto del BOE tal cual, sin proponer cambios"><input type="checkbox" id="comparador-no-modificado"> No modificado (aceptar BOE)</label>
         <div class="comparador-cab-acciones">
           <button type="button" class="comparador-guardar" title="Guardar y refrescar">💾 Guardar</button>
           <button type="button" class="comparador-cerrar" aria-label="Cerrar">✕</button>
@@ -64,11 +65,13 @@
   </div>
   <script src="lib/docx.umd.js"></script>
   <script src="lib/mammoth.browser.min.js"></script>
-  <script src="ui-modal.js"></script>
-  <script src="export-docx.js"></script>
-  <script src="import-docx.js"></script>
-  <script src="adjuntos.js"></script>
-  <script src="app.js"></script>
+  <script src="lib/jszip.min.js"></script>
+  <script src="docx-to-html.js?v=20261215215033"></script>
+  <script src="ui-modal.js?v=20261215215033"></script>
+  <script src="export-docx.js?v=20261215215033"></script>
+  <script src="import-docx.js?v=20261215215033"></script>
+  <script src="adjuntos.js?v=20261215215033"></script>
+  <script src="app.js?v=20261215215033"></script>
   <!-- Modal de aplicación (sustituye a alert/confirm del navegador) -->
   <div id="modal-app" class="modal-app" hidden>
     <div class="modal-app__overlay" data-modal-cerrar="1"></div>

@@ -969,7 +969,13 @@ textarea:focus {
 .solicitud-titulo {
   flex: 1 1 auto;
   font-size: 0.9rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
   color: #111827;
+  font-family: inherit;
+  box-sizing: border-box;
 }
 .solicitud-fila.entregada .solicitud-titulo {
   color: #6b7280;
@@ -981,6 +987,8 @@ textarea:focus {
   padding: 0.3rem 0.5rem;
   border: 1px solid #d1d5db;
   border-radius: 4px;
+  font-family: inherit;
+  box-sizing: border-box;
 }
 /* --- Solicitudes previas: título editable, borrar y añadir --- */
 .solicitud-fila input.solicitud-titulo {
@@ -1017,6 +1025,27 @@ textarea:focus {
 .solicitud-borrar:hover {
   background: #fee2e2;
   color: #b91c1c;
+}
+/* --- Solicitudes: botones subir/bajar (reordenar) --- */
+.solicitud-mover {
+  background: transparent;
+  border: 1px solid #d1d5db;
+  cursor: pointer;
+  font-size: 0.85rem;
+  line-height: 1;
+  padding: 0.2rem 0.35rem;
+  border-radius: 4px;
+  color: #4b5563;
+  flex-shrink: 0;
+}
+.solicitud-mover:hover:not(:disabled) {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #15803d;
+}
+.solicitud-mover:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 .solicitud-add {
   margin-top: 0.7rem;
@@ -1180,6 +1209,17 @@ textarea:focus {
   margin: 8px 0;
   font-size: 13px;
 }
+/* Scroll horizontal en pantallas estrechas para que la tabla
+   no rompa el layout; en escritorio ancho no cambia nada. */
+@media (max-width: 900px) {
+  .editor-rico-cuerpo table,
+  .comparador-rico-view table,
+  .ronda-valor-html table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
 .editor-rico-cuerpo table th,
 .editor-rico-cuerpo table td,
 .comparador-rico-view table th,
@@ -1197,3 +1237,79 @@ textarea:focus {
   background: #eef1f4;
   font-weight: 600;
 }
+/* --- Artículo "no modificado" (aceptar BOE tal cual) --- */
+#article-list li.es-no-modificado .art-num {
+  opacity: 0.65;
+  font-style: italic;
+}
+.art-badge-no-mod {
+  margin-left: 8px;
+  padding: 1px 6px;
+  font-size: 11px;
+  background: #e6f0e6;
+  color: #2c6e2c;
+  border: 1px solid #b7d9b7;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.comparador-no-mod {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 16px;
+  font-size: 13px;
+  color: #444;
+  cursor: pointer;
+  user-select: none;
+}
+.comparador-no-mod input {
+  cursor: pointer;
+}
+/* --- Editar titulo inline (cabecera detalle) --- */
+.cab-titulo-edit {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.9em;
+  padding: 2px 4px;
+  margin-left: 4px;
+  opacity: 0.55;
+  transition: opacity 0.15s, border-color 0.15s;
+}
+.cab-titulo-edit:hover {
+  opacity: 1;
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+.cab-titulo-editando {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cab-titulo-input {
+  font: inherit;
+  font-size: 1em;
+  padding: 2px 6px;
+  border: 1px solid #94a3b8;
+  border-radius: 4px;
+  min-width: 180px;
+  max-width: 420px;
+}
+.cab-titulo-input:focus {
+  outline: 2px solid #3b82f6;
+  outline-offset: -1px;
+  border-color: #3b82f6;
+}
+.cab-titulo-ok,
+.cab-titulo-no {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.9em;
+  padding: 2px 6px;
+  line-height: 1;
+}
+.cab-titulo-ok:hover { background: #dcfce7; border-color: #16a34a; }
+.cab-titulo-no:hover { background: #fee2e2; border-color: #dc2626; }

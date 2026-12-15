@@ -17,8 +17,34 @@
   function _colorDe(nombre) {
     return COLOR[nombre] || COLOR.negro;
   }
-  // Convierte HTML del BOE a TextRuns, respetando negritas/cursivas.
-  // Justificado y spacing se aplican en el Paragraph envolvente.
+  // Normaliza un color CSS o HTML a "RRGGBB" (sin #, mayusculas).
+  // Acepta: "#rgb", "#rrggbb", "rgb(r,g,b)", "rgba(r,g,b,a)".
+  // Devuelve null si no es interpretable.
+  function normalizarColor(v) {
+    if (v == null) return null;
+    let s = String(v).trim().toLowerCase();
+    if (!s || s === "transparent" || s === "inherit" || s === "initial") return null;
+    let m = /^#?([0-9a-f]{3})$/.exec(s);
+    if (m) {
+      const r = m[1][0], g = m[1][1], b = m[1][2];
+      return (r + r + g + g + b + b).toUpperCase();
+    }
+    m = /^#?([0-9a-f]{6})$/.exec(s);
+    if (m) return m[1].toUpperCase();
+    m = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/.exec(s);
+    if (m) {
+      const toH = (n) => {
+        const x = Math.max(0, Math.min(255, parseInt(n, 10)));
+        return x.toString(16).padStart(2, "0").toUpperCase();
+      };
+      return toH(m[1]) + toH(m[2]) + toH(m[3]);
+    }
+    return null;
+  }
+  // Convierte HTML del BOE (o del editor) a TextRuns.
+  // Respeta: <b>/<strong> (negrita), <i>/<em> (cursiva), <u> (subrayado),
+  // <s>/<strike>/<del> (tachado), <font color="...">, <span style="color:...">,
+  // <span style="background-color:...">.
   function htmlATextRuns(html, opts) {
     opts = opts || {};
     const parrafoStyle = {
@@ -30,7 +56,6 @@
     };
     if (html == null) return [];
     const txt = String(html);
-    // Si no trae etiquetas, devolvemos un solo run
     if (!/[<>&]/.test(txt)) {
       return [new docx.TextRun({ ...parrafoStyle, text: txt })];
     }
@@ -51,9 +76,27 @@
           if (tag === "strong" || tag === "b") nuevo.bold = true;
           if (tag === "em" || tag === "i") nuevo.italics = true;
           if (tag === "u") nuevo.underline = {};
+          if (tag === "s" || tag === "strike" || tag === "del") nuevo.strike = true;
           if (tag === "br") {
             runs.push(new docx.TextRun({ ...parrafoStyle, ...estilo, text: "", break: 1 }));
             continue;
+          }
+          if (tag === "font") {
+            const c = normalizarColor(hijo.getAttribute("color"));
+            if (c) nuevo.color = c;
+          }
+          const styleAttr = hijo.getAttribute && hijo.getAttribute("style");
+          if (styleAttr) {
+            const mColor = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(styleAttr);
+            if (mColor) {
+              const c = normalizarColor(mColor[1]);
+              if (c) nuevo.color = c;
+            }
+            const mBg = /(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/i.exec(styleAttr);
+            if (mBg) {
+              const c = normalizarColor(mBg[1]);
+              if (c) nuevo.shading = { fill: c };
+            }
           }
           recorrer(hijo, nuevo);
         }
@@ -61,6 +104,7 @@
     })(cont, {});
     return runs.length ? runs : [new docx.TextRun({ ...parrafoStyle, text: "" })];
   }
+
   // Si el HTML contiene <table>, devuelve una docx.Table (contenido real del BOE).
   // Si no, null. Se conserva del export anterior — hay artículos con tablas
   // (jornadas, vacaciones...) que son contenido, no maquetación.
@@ -252,7 +296,7 @@
   // ----------------------------- título de artículo -----------------------------
   function tituloDe(art) {
     const n = art.numero != null ? art.numero : (art.numero_original || "");
-    const t = art.titulo || "";
+    const t = (typeof tituloVisible === "function" ? tituloVisible(art) : (art.titulo || ""));
     if (/^ANEXO\s+/i.test(n)) return ("Anexo " + n.replace(/^ANEXO\s+/i, "") + (t ? " — " + t : "")).trim();
     return ("Artículo " + n + (t ? " — " + t : "")).trim();
   }
@@ -331,7 +375,7 @@
     return limpio.replace(/^([^a-z_])/, "_$1");
   }
   // ----------------------------- ÍNDICE -----------------------------
-  function indice(enNegociacion, acordados) {
+  function indice(enNegociacion, acordados, noModificados) {
     const hijos = [];
     hijos.push(new docx.Paragraph({
       alignment: docx.AlignmentType.CENTER,
@@ -391,6 +435,28 @@
         }));
       });
     }
+    if (noModificados && noModificados.length) {
+      hijos.push(new docx.Paragraph({
+        spacing: { before: 320, after: 120 },
+        children: [new docx.TextRun({
+          text: "3. Artículos sin cambios (BOE aceptado tal cual)",
+          font: FUENTE, size: TAM.h2, bold: true, color: COLOR.azulOscuro,
+        })],
+      }));
+      noModificados.forEach(({ art }) => {
+        hijos.push(new docx.Paragraph({
+          spacing: { before: 40, after: 40, line: 276 },
+          indent: { left: 360 },
+          children: [new docx.InternalHyperlink({
+            anchor: idMarcador(art),
+            children: [new docx.TextRun({
+              text: tituloDe(art),
+              font: FUENTE, size: TAM.cuerpo, style: "Hyperlink",
+            })],
+          })],
+        }));
+      });
+    }
     return hijos;
   }
   // ----------------------------- BLOQUE ARTÍCULO EN NEGOCIACIÓN -----------------------------
@@ -402,7 +468,7 @@
       children: [new docx.Bookmark({
         id: idMarcador(art),
         children: [new docx.TextRun({
-          text: art.titulo || "Datos previos a la negociación",
+          text: (typeof tituloVisible === "function" ? tituloVisible(art) : (art.titulo || "")) || "Datos previos a la negociación",
           font: FUENTE, size: TAM.h1, bold: true, color: COLOR.azulOscuro,
         })],
       })],
@@ -591,6 +657,35 @@
     out.push(pCuerpo("[FIN-RESPUESTA-CARTRONICS]", { color: "FFFFFF" }));
     return out;
   }
+  // ----------------------------- BLOQUE ARTÍCULO NO MODIFICADO -----------------------------
+  function bloqueArticuloNoModificado(art) {
+    const out = [];
+    out.push(pSaltoPagina());
+    out.push(new docx.Paragraph({
+      spacing: { before: 0, after: 200, line: 276 },
+      children: [new docx.Bookmark({
+        id: idMarcador(art),
+        children: [new docx.TextRun({
+          text: tituloDe(art),
+          font: FUENTE, size: TAM.h1, bold: true, color: COLOR.azulOscuro,
+        })],
+      })],
+    }));
+    out.push(pLinea(COLOR.negro, 4));
+    out.push(pVacio(TAM.cuerpo));
+    out.push(new docx.Paragraph({
+      spacing: { before: 0, after: 200, line: 276 },
+      children: [new docx.TextRun({
+        text: "SIN CAMBIOS (se acepta el texto del BOE tal cual)",
+        font: FUENTE, size: TAM.pequeño, bold: true, color: COLOR.gris,
+        allCaps: true, characterSpacing: 40,
+      })],
+    }));
+    const html = art.texto_no_modificado || art.texto_boe || "";
+    out.push(...htmlAParrafos(html, {}));
+    return out;
+  }
+
   // ----------------------------- BLOQUE ARTÍCULO ACORDADO -----------------------------
   function bloqueArticuloAcordado(art) {
     const out = [];
@@ -640,6 +735,7 @@
     // Clasificar artículos en negociación / acordados
     const enNegociacion = [];
     const acordados = [];
+    const noModificados = [];
     // Leer el storage UNA vez y usarlo como fuente de verdad del estado.
     // (en memoria ALL_ARTICLES puede estar desincronizado si algun boton
     //  modifica una copia en lugar del objeto canonico)
@@ -650,19 +746,25 @@
     } catch (_) { EDICIONES = {}; }
     ALL.forEach((art) => {
       const ed = EDICIONES[art.id] || {};
-      const est = (ed.acuerdo || art.acuerdo) ? "ACORDADO" : "PENDIENTE";
       // Hidratar el objeto en memoria con lo que hay en disco para que el
       // resto del exportador vea rondas / textos actualizados.
       if (ed.rondas) art.rondas = ed.rondas;
       if (ed.texto_acordado !== undefined) art.texto_acordado = ed.texto_acordado;
       if (Array.isArray(ed.solicitudes)) art.solicitudes = ed.solicitudes;
       if (ed.acuerdo !== undefined) art.acuerdo = !!ed.acuerdo;
-      if (est === "ACORDADO") acordados.push({ art, est });
-      else enNegociacion.push({ art, est });
+      if (ed.no_modificado !== undefined) art.no_modificado = !!ed.no_modificado;
+      // Prioridad: sin cambios > acuerdo > negociación.
+      if (art.no_modificado) {
+        noModificados.push({ art, est: "SIN_CAMBIOS" });
+      } else if (ed.acuerdo || art.acuerdo) {
+        acordados.push({ art, est: "ACORDADO" });
+      } else {
+        enNegociacion.push({ art, est: "PENDIENTE" });
+      }
     });
     const hijos = [];
     hijos.push(...portada(fechaLarga));
-    hijos.push(...indice(enNegociacion, acordados));
+    hijos.push(...indice(enNegociacion, acordados, noModificados));
     // Sección 1
     hijos.push(pSaltoPagina());
     hijos.push(new docx.Paragraph({
@@ -711,6 +813,24 @@
         hijos.push(...bloqueArticuloAcordado(art));
       });
     }
+    // Sección 3
+    hijos.push(pSaltoPagina());
+    hijos.push(new docx.Paragraph({
+      spacing: { before: 0, after: 240, line: 276 },
+      children: [new docx.TextRun({
+        text: "3. Artículos sin cambios (BOE aceptado tal cual)",
+        font: FUENTE, size: TAM.h1, bold: true, color: COLOR.azulOscuro,
+      })],
+    }));
+    hijos.push(pLinea(COLOR.linea, 6));
+    hijos.push(pVacio(TAM.cuerpo));
+    if (!noModificados.length) {
+      hijos.push(pCuerpo("No hay artículos sin cambios.", { italics: true, color: COLOR.gris }));
+    } else {
+      noModificados.forEach(({ art }) => {
+        hijos.push(...bloqueArticuloNoModificado(art));
+      });
+    }
     // Construcción del documento
     const doc = new docx.Document({
       creator: "Comité Cardtronics",
@@ -744,4 +864,5 @@
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
   window.exportarDocxNativo = exportarDocxNativo;
+  window.normalizarColor = normalizarColor;
 })();

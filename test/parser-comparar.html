@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Test parser DOCX vs Mammoth</title>
+<style>
+  body{font-family:system-ui;max-width:1100px;margin:1rem auto;padding:0 1rem}
+  pre{background:#f4f4f4;padding:.6rem;border-radius:4px;overflow:auto;font-size:.85em}
+  .ok{color:#0a7d0a;font-weight:600}
+  .bad{color:#b30000;font-weight:600}
+  button{padding:.6rem 1rem;font-size:1em}
+  textarea{width:100%;height:4rem}
+</style></head><body>
+<h1>Test parser DOCX → HTML</h1>
+<p>Elige el DOCX a comparar:</p>
+<p><input type="file" id="file" accept=".docx"></p>
+<button id="go" disabled>Comparar</button>
+<hr>
+<div id="out"></div>
+<!-- Cargamos las dos librerías y Mammoth desde ../app/lib -->
+<script src="../app/lib/jszip.min.js"></script>
+<script src="../app/lib/mammoth.browser.min.js"></script>
+<script src="../app/docx-to-html.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const out = $("out");
+let file = null;
+$("file").addEventListener("change", (e) => {
+  file = e.target.files && e.target.files[0];
+  $("go").disabled = !file;
+});
+function stats(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const ps = doc.querySelectorAll("p");
+  const tbls = doc.querySelectorAll("table");
+  // Suma total de caracteres del texto (para detectar pérdidas toscas)
+  const texto = doc.body.textContent || "";
+  let psConTexto = 0;
+  for (const p of ps) { if ((p.textContent || "").trim().length > 0) psConTexto++; }
+  return { ps: ps.length, psConTexto, tbls: tbls.length, chars: texto.replace(/\s+/g," ").trim().length };
+}
+function muestra(html, n=5) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const ps = doc.querySelectorAll("p");
+  const out = [];
+  for (const p of ps) {
+    const t = (p.textContent || "").trim();
+    if (t.length > 30) out.push(t.slice(0, 200));
+    if (out.length >= n) break;
+  }
+  return out;
+}
+$("go").addEventListener("click", async () => {
+  out.innerHTML = "Procesando…";
+  try {
+    const ab = await file.arrayBuffer();
+    // Mammoth
+    const rMammoth = await window.mammoth.convertToHtml({ arrayBuffer: ab });
+    const htmlM = rMammoth.value || "";
+    // Parser propio (copia del ArrayBuffer porque JSZip consume)
+    const ab2 = await file.arrayBuffer();
+    const htmlP = await window.DocxToHtml.parseDocx(ab2);
+    const sM = stats(htmlM);
+    const sP = stats(htmlP);
+    const muestM = muestra(htmlM, 5);
+    const muestP = muestra(htmlP, 5);
+    const igual = (sM.psConTexto === sP.psConTexto) && (sM.tbls === sP.tbls);
+    let html = "";
+    html += `<h2>Estadísticas</h2>`;
+    html += `<table style="border-collapse:collapse"><thead><tr><th></th><th style="text-align:right">Mammoth</th><th style="text-align:right">Parser propio</th></tr></thead><tbody>`;
+    html += `<tr><td>Párrafos &lt;p&gt;</td><td style="text-align:right">${sM.ps}</td><td style="text-align:right">${sP.ps}</td></tr>`;
+    html += `<tr><td>Párrafos CON TEXTO</td><td style="text-align:right">${sM.psConTexto}</td><td style="text-align:right">${sP.psConTexto}</td></tr>`;
+    html += `<tr><td>Tablas &lt;table&gt;</td><td style="text-align:right">${sM.tbls}</td><td style="text-align:right">${sP.tbls}</td></tr>`;
+    html += `<tr><td>Caracteres de texto visibles</td><td style="text-align:right">${sM.chars}</td><td style="text-align:right">${sP.chars}</td></tr>`;
+    html += `</tbody></table>`;
+    html += igual ? `<p class="ok">✅ Recuentos de párrafos y tablas coinciden.</p>` : `<p class="bad">❌ Recuentos NO coinciden (revisar).</p>`;
+    html += `<h2>Primeros 5 párrafos con texto</h2>`;
+    html += `<p><b>Mammoth:</b></p><ol>` + muestM.map(t => `<li>${escapeHtml(t)}</li>`).join("") + `</ol>`;
+    html += `<p><b>Parser propio:</b></p><ol>` + muestP.map(t => `<li>${escapeHtml(t)}</li>`).join("") + `</ol>`;
+    out.innerHTML = html;
+  } catch (e) {
+    out.innerHTML = `<pre class="bad">ERROR: ${escapeHtml(e.message || String(e))}\n${escapeHtml(e.stack||"")}</pre>`;
+  }
+});
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));}
+</script>
+</body></html>

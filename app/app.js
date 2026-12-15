@@ -53,7 +53,10 @@ function persistirArticulo(art) {
     acuerdo: !!art.acuerdo,
     texto_acordado: art.texto_acordado || "",
     prioridad: art.prioridad || "MEDIA",
-    notas_internas: art.notas_internas || ""
+    notas_internas: art.notas_internas || "",
+    no_modificado: !!art.no_modificado,
+    texto_no_modificado: art.texto_no_modificado || "",
+    titulo_editado: art.titulo_editado || ""
   };
   if (Array.isArray(art.solicitudes)) {
     payload.solicitudes = art.solicitudes;
@@ -62,6 +65,42 @@ function persistirArticulo(art) {
   if (guardarEnStorage(ediciones)) marcarGuardado();
 }
 
+// Devuelve el titulo que debe verse en pantalla: el editado si existe
+// y no esta vacio, si no el original del BOE.
+function tituloVisible(art) {
+  return ((art && art.titulo_editado) || "").trim() || ((art && art.titulo) || "");
+}
+
+// Devuelve true si el articulo tiene algo que revertir (rondas, acuerdo,
+// notas, no_modificado, solicitudes o titulo editado).
+function tieneCambiosNegociacion(art) {
+  if (!art) return false;
+  if (Array.isArray(art.rondas) && art.rondas.length > 0) return true;
+  if (art.acuerdo) return true;
+  if ((art.texto_acordado || "").trim()) return true;
+  if ((art.notas_internas || "").trim()) return true;
+  if (art.no_modificado) return true;
+  if ((art.texto_no_modificado || "").trim()) return true;
+  if ((art.titulo_editado || "").trim()) return true;
+  if (Array.isArray(art.solicitudes) && art.solicitudes.length > 0) return true;
+  return false;
+}
+// Deja el articulo como recien cargado del BOE. Conserva la prioridad
+// (no es parte de la negociacion). Escribe una entrada limpia en localStorage.
+function revertirArticulo(art) {
+  if (!art) return false;
+  const habia = tieneCambiosNegociacion(art);
+  art.rondas = [];
+  art.acuerdo = false;
+  art.texto_acordado = "";
+  art.notas_internas = "";
+  art.no_modificado = false;
+  art.texto_no_modificado = "";
+  art.titulo_editado = "";
+  art.solicitudes = [];
+  persistirArticulo(art);
+  return habia;
+}
 // ---------- Artículos nuevos (solo en localStorage) ----------
 // Los artículos nuevos (no presentes en articles.json) se guardan aqui.
 // Se insertan en ALL_ARTICLES al arrancar, tras el "padre" si existe.
@@ -230,16 +269,24 @@ function renderLista() {
     num.className = "art-num";
     if (art.tipo === "anexo") {
       li.classList.add("es-anexo");
-      num.textContent = "[ANEXO] " + art.numero_original + " — " + art.titulo;
+      num.textContent = "[ANEXO] " + art.numero_original + " — " + tituloVisible(art);
     } else if (art.tipo === "previo") {
       li.classList.add("es-previo");
-      num.textContent = "[PREVIO] " + art.titulo;
+      num.textContent = "[PREVIO] " + tituloVisible(art);
     } else {
-      num.textContent = art.numero_original + " — " + art.titulo;
+      num.textContent = art.numero_original + " — " + tituloVisible(art);
     }
     li.appendChild(dotEstado);
     li.appendChild(dotPrioridad);
     li.appendChild(num);
+    if (art.no_modificado) {
+      li.classList.add("es-no-modificado");
+      const badge = document.createElement("span");
+      badge.className = "art-badge-no-mod";
+      badge.textContent = "Sin cambios";
+      badge.title = "Aceptado el texto del BOE tal cual (sin propuesta del Comité)";
+      li.appendChild(badge);
+    }
     // Boton de borrar: solo para articulos nuevos (guardados en localStorage)
     const esNuevo = cargarNuevosDeStorage().some((n) => n.id === art.id);
     if (esNuevo) {
@@ -252,9 +299,9 @@ function renderLista() {
         ev.stopPropagation();
         const ok = await uiConfirm(
           "\u00bfEliminar el art\u00edculo nuevo \"" +
-            art.numero_original + " \u2014 " + art.titulo + "\"?\n" +
+            art.numero_original + " \u2014 " + tituloVisible(art) + "\"?\n" +
             "Esta acci\u00f3n no se puede deshacer.",
-          { titulo: "Eliminar art\u00edculo", textoAceptar: "Eliminar", textoCancelar: "Cancelar" }
+          { titulo: "Eliminar art\u00edculo", textoAceptar: "Eliminar", textoCancelar: "Cancelar", peligro: true }
         );
         if (!ok) return;
         // 1) Quitar de localStorage
@@ -486,7 +533,7 @@ function crearEditorRico({ placeholder, htmlInicial, onInput, historialMax }) {
     actualizarBtnUndo();
   }
   edit.addEventListener("input", () => onInput(edit.innerHTML));
-  edit.addEventListener("blur", () => onInput(edit.innerHTML));
+  // (blur eliminado: input ya persiste cada cambio; blur provocaba doble aplicarCambio al hacer focus() tras restaurar)
   wrap.appendChild(toolbar);
   wrap.appendChild(edit);
   return { wrap, edit, undo: () => { if (undoStack.length) { edit.innerHTML = undoStack.pop(); ultimoHtml = edit.innerHTML; onInput(edit.innerHTML); actualizarBtnUndo(); } } };
@@ -532,6 +579,78 @@ function renderTablaAnexoI() {
   wrap.appendChild(tabla);
   return wrap;
 }
+/* Crea un campo de una línea con botón para agrandarlo temporalmente.
+   opts: { valor, className, placeholder, onChange, filas }
+   Devuelve un <span> con <input> + <button>⤢. Al pulsar el botón se
+   sustituye por un <textarea> grande; al volver a pulsar o al perder
+   el foco, vuelve a <input> y persiste. */
+function crearCampoExpandible(opts) {
+  const wrap = document.createElement("span");
+  wrap.style.display = "inline-flex";
+  wrap.style.alignItems = "flex-start";
+  wrap.style.gap = "4px";
+  wrap.style.flex = "1 1 auto";
+  wrap.style.minWidth = "0";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = opts.className;
+  input.placeholder = opts.placeholder || "";
+  input.value = opts.valor || "";
+  input.style.flex = "1 1 auto";
+  input.style.minWidth = "0";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.title = "Ampliar para escribir más cómodo";
+  btn.textContent = "\u2922"; /* ⤢ */
+  btn.style.flex = "0 0 auto";
+  btn.style.padding = "0 6px";
+  btn.style.border = "1px solid #d1d5db";
+  btn.style.borderRadius = "4px";
+  btn.style.background = "#f9fafb";
+  btn.style.cursor = "pointer";
+  btn.style.fontSize = "0.8rem";
+  btn.style.lineHeight = "1";
+  let ta = null;
+  function expandir() {
+    if (ta) return;
+    ta = document.createElement("textarea");
+    ta.rows = opts.filas || 6;
+    ta.className = opts.className;
+    ta.placeholder = opts.placeholder || "";
+    ta.value = input.value;
+    ta.style.flex = "1 1 auto";
+    ta.style.minWidth = "0";
+    ta.style.resize = "vertical";
+    ta.style.fontFamily = "inherit";
+    ta.style.fontSize = getComputedStyle(input).fontSize;
+    ta.addEventListener("input", () => {
+      if (opts.onChange) opts.onChange(ta.value);
+    });
+    ta.addEventListener("blur", () => setTimeout(contraer, 100));
+    wrap.replaceChild(ta, input);
+    btn.textContent = "\u2713"; /* ✓ */
+    btn.title = "Cerrar edición ampliada";
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+  function contraer() {
+    if (!ta) return;
+    input.value = ta.value;
+    wrap.replaceChild(input, ta);
+    ta = null;
+    btn.textContent = "\u2922";
+    btn.title = "Ampliar para escribir más cómodo";
+  }
+  btn.addEventListener("click", () => {
+    if (ta) contraer(); else expandir();
+  });
+  input.addEventListener("input", () => {
+    if (opts.onChange) opts.onChange(input.value);
+  });
+  wrap.appendChild(input);
+  wrap.appendChild(btn);
+  return wrap;
+}
 
 function renderDetalle(art) {
   const cont = document.getElementById("article-detail");
@@ -547,7 +666,7 @@ function renderDetalle(art) {
     pInfo.className = "solicitudes-info";
     pInfo.textContent = "Marca cada casilla cuando recibas el archivo correspondiente. Puedes añadir una nota con la referencia (nombre de archivo, fecha, etc.).";
     wrap.appendChild(pInfo);
-    art.solicitudes.forEach((sol) => {
+    art.solicitudes.forEach((sol, idxSol) => {
       const fila = document.createElement("div");
       fila.className = "solicitud-fila";
       if (sol.entregado) fila.classList.add("entregada");
@@ -586,23 +705,17 @@ function renderDetalle(art) {
         fila.classList.toggle("entregada", chk.checked);
         renderLista();
       });
-      const tit = document.createElement("input");
-      tit.type = "text";
-      tit.className = "solicitud-titulo";
-      tit.placeholder = "Título de la solicitud";
-      tit.value = sol.titulo || "";
-      tit.addEventListener("input", () => {
-        sol.titulo = tit.value;
-        persistirArticulo(art);
+      const titCampo = crearCampoExpandible({
+        valor: sol.titulo || "",
+        className: "solicitud-titulo",
+        placeholder: "Título de la solicitud",
+        onChange: (v) => { sol.titulo = v; persistirArticulo(art); },
       });
-      const nota = document.createElement("input");
-      nota.type = "text";
-      nota.className = "solicitud-nota";
-      nota.placeholder = "Nota / referencia del archivo recibido";
-      nota.value = sol.nota || "";
-      nota.addEventListener("input", () => {
-        sol.nota = nota.value;
-        persistirArticulo(art);
+      const notaCampo = crearCampoExpandible({
+        valor: sol.nota || "",
+        className: "solicitud-nota",
+        placeholder: "Nota / referencia del archivo recibido",
+        onChange: (v) => { sol.nota = v; persistirArticulo(art); },
       });
       // --- Bloque de adjunto (IndexedDB) ---
       const adjWrap = document.createElement("span");
@@ -669,7 +782,7 @@ function renderDetalle(art) {
       });
       btnQuitarAdj.addEventListener("click", async () => {
         if (!sol.adjunto_id) return;
-        const ok = await uiConfirm("¿Quitar el adjunto \"" + (sol.adjunto_nombre || "") + "\"?");
+        const ok = await uiConfirm("¿Quitar el adjunto \"" + (sol.adjunto_nombre || "") + "\"?", { peligro: true });
         if (!ok) return;
         try { await window.AdjuntosDB.borrar(sol.adjunto_id); } catch (_) {}
         delete sol.adjunto_id;
@@ -690,7 +803,7 @@ function renderDetalle(art) {
       btnDel.title = "Eliminar esta solicitud";
       btnDel.textContent = "🗑";
       btnDel.addEventListener("click", async () => {
-        const ok = await uiConfirm("¿Eliminar la solicitud \"" + (sol.titulo || "(sin título)") + "\"?");
+        const ok = await uiConfirm("¿Eliminar la solicitud \"" + (sol.titulo || "(sin título)") + "\"?", { peligro: true });
         if (!ok) return;
         // si tiene adjunto, también lo borramos
         if (sol.adjunto_id && window.AdjuntosDB) {
@@ -701,10 +814,43 @@ function renderDetalle(art) {
         persistirArticulo(art);
         renderDetalle(art);
       });
+      // Botones para reordenar la solicitud (subir / bajar)
+      const btnUp = document.createElement("button");
+      btnUp.type = "button";
+      btnUp.className = "solicitud-mover solicitud-subir";
+      btnUp.title = "Subir esta solicitud";
+      btnUp.textContent = "\u2191";
+      btnUp.disabled = idxSol === 0;
+      btnUp.addEventListener("click", () => {
+        if (idxSol <= 0) return;
+        const arr = art.solicitudes;
+        const tmp = arr[idxSol - 1];
+        arr[idxSol - 1] = arr[idxSol];
+        arr[idxSol] = tmp;
+        persistirArticulo(art);
+        renderDetalle(art);
+      });
+      const btnDown = document.createElement("button");
+      btnDown.type = "button";
+      btnDown.className = "solicitud-mover solicitud-bajar";
+      btnDown.title = "Bajar esta solicitud";
+      btnDown.textContent = "\u2193";
+      btnDown.disabled = idxSol === art.solicitudes.length - 1;
+      btnDown.addEventListener("click", () => {
+        const arr = art.solicitudes;
+        if (idxSol >= arr.length - 1) return;
+        const tmp = arr[idxSol + 1];
+        arr[idxSol + 1] = arr[idxSol];
+        arr[idxSol] = tmp;
+        persistirArticulo(art);
+        renderDetalle(art);
+      });
+      fila.appendChild(btnUp);
+      fila.appendChild(btnDown);
       fila.appendChild(chk);
       fila.appendChild(fechaInput);
-      fila.appendChild(tit);
-      fila.appendChild(nota);
+      fila.appendChild(titCampo);
+      fila.appendChild(notaCampo);
       fila.appendChild(adjWrap);
       fila.appendChild(btnDel);
       wrap.appendChild(fila);
@@ -741,11 +887,87 @@ function renderDetalle(art) {
   titulo.className = "cab-titulo";
   if (art.tipo === "anexo") {
     titulo.classList.add("cab-titulo-anexo");
-    titulo.textContent = `${art.numero_original} · ${art.titulo || ""}`;
+    titulo.textContent = `${art.numero_original} · ${tituloVisible(art)}`;
   } else {
-    titulo.textContent = `Art. ${art.numero_original} · ${art.titulo || ""}`;
+    titulo.textContent = `Art. ${art.numero_original} · ${tituloVisible(art)}`;
   }
   header.appendChild(titulo);
+  // --- Boton editar titulo (inline) ---
+  const btnEditTitulo = document.createElement("button");
+  btnEditTitulo.className = "cab-titulo-edit";
+  btnEditTitulo.type = "button";
+  btnEditTitulo.title = "Editar titulo (el original del BOE se conserva)";
+  btnEditTitulo.textContent = "\u270F\uFE0F";
+  btnEditTitulo.addEventListener("click", () => {
+    // Reemplaza el bloque titulo por input + botones, en el mismo sitio
+    const valorInicial = ((art.titulo_editado || "").trim()) || (art.titulo || "");
+    titulo.textContent = "";
+    titulo.classList.add("cab-titulo-editando");
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "cab-titulo-input";
+    input.value = valorInicial;
+    input.setAttribute("aria-label", "Titulo del articulo");
+    titulo.appendChild(input);
+    const cerrar = (guardar) => {
+      if (guardar) {
+        const v = input.value.trim();
+        // Vacio -> vuelve al original. Con valor -> queda como editado.
+        art.titulo_editado = (v && v !== (art.titulo || "")) ? v : "";
+        persistirArticulo(art);
+      }
+      renderDetalle(art);
+    };
+    const btnOk = document.createElement("button");
+    btnOk.type = "button";
+    btnOk.className = "cab-titulo-ok";
+    btnOk.title = "Guardar titulo";
+    btnOk.textContent = "\u2713";
+    btnOk.addEventListener("click", () => cerrar(true));
+    titulo.appendChild(btnOk);
+    const btnNo = document.createElement("button");
+    btnNo.type = "button";
+    btnNo.className = "cab-titulo-no";
+    btnNo.title = "Cancelar";
+    btnNo.textContent = "\u2715";
+    btnNo.addEventListener("click", () => cerrar(false));
+    titulo.appendChild(btnNo);
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); cerrar(true); }
+      else if (ev.key === "Escape") { ev.preventDefault(); cerrar(false); }
+    });
+    input.focus();
+    input.select();
+  });
+  header.insertBefore(btnEditTitulo, titulo.nextSibling);
+  // --- Boton revertir articulo (empezar de cero) ---
+  // Solo visible si hay algo que revertir.
+  if (tieneCambiosNegociacion(art)) {
+    const btnRevertir = document.createElement("button");
+    btnRevertir.type = "button";
+    btnRevertir.className = "cab-revertir";
+    btnRevertir.title = "Revertir articulo (empezar de cero)";
+    btnRevertir.textContent = "\u21BA";
+    btnRevertir.addEventListener("click", async () => {
+      const nRondas = Array.isArray(art.rondas) ? art.rondas.length : 0;
+      let msg = "Se borrara TODA la negociacion de este articulo:\n";
+      if (nRondas > 0) msg += "  • " + nRondas + " ronda(s)\n";
+      if (art.acuerdo) msg += "  • el acuerdo\n";
+      if ((art.texto_acordado || "").trim()) msg += "  • el texto acordado\n";
+      if ((art.notas_internas || "").trim()) msg += "  • las notas internas\n";
+      if (art.no_modificado) msg += "  • la marca de 'no modificado'\n";
+      if ((art.titulo_editado || "").trim()) msg += "  • el titulo editado\n";
+      if (Array.isArray(art.solicitudes) && art.solicitudes.length > 0)
+        msg += "  • " + art.solicitudes.length + " solicitud(es)\n";
+      msg += "La prioridad se conserva.\n\nEsta accion no se puede deshacer.\n\u00bfRevertir?";
+      const ok = await uiConfirm(msg, { peligro: true });
+      if (!ok) return;
+      revertirArticulo(art);
+      renderLista();
+      renderDetalle(art);
+    });
+    header.insertBefore(btnRevertir, btnEditTitulo.nextSibling);
+  }
   // Badge estado
   const badge = document.createElement("span");
   badge.className = "estado-badge";
@@ -871,7 +1093,7 @@ const bloqueHist = document.createElement("div");
     btnDesac.className = "btn-peligro";
     btnDesac.textContent = "Deshacer acuerdo";
     btnDesac.addEventListener("click", async () => {
-      if (!(await uiConfirm("¿Seguro que quieres deshacer el acuerdo de este artículo?"))) return;
+      if (!(await uiConfirm("¿Seguro que quieres deshacer el acuerdo de este artículo?", { peligro: true }))) return;
       art.acuerdo = false;
       persistirArticulo(art);
       renderLista();
@@ -1180,7 +1402,7 @@ function abrirModalBoe(art) {
   const cab = document.createElement("div");
   cab.className = "modal-cabecera";
   const titulo = document.createElement("h3");
-  titulo.textContent = `Artículo ${art.numero_original} — ${art.titulo || ""} (texto BOE)`;
+  titulo.textContent = `Artículo ${art.numero_original} — ${tituloVisible(art)} (texto BOE)`;
   cab.appendChild(titulo);
   const btnCerrar = document.createElement("button");
   btnCerrar.type = "button";
@@ -1249,7 +1471,7 @@ async function exportarWord() {
   });
   const tituloArticulo = (art) => {
     const num = art.numero_original || ("Artículo " + (art.numero || "?"));
-    return `${_escaparHtml(num)} — ${_escaparHtml(art.titulo || "")}`;
+    return `${_escaparHtml(num)} — ${_escaparHtml(tituloVisible(art))}`;
   };
   const renderizarSeccion1 = () => {
     if (!enNegociacion.length) return "<p class=\"vacio\">No hay artículos en negociación.</p>";
@@ -1535,7 +1757,7 @@ function abrirComparador(art, ladoInicial) {
   };
   const titulo = modal.querySelector("#comparador-titulo");
   if (titulo) {
-    titulo.textContent = `Editor · Art. ${art.numero_original} — ${art.titulo || ""}`;
+    titulo.textContent = `Editor · Art. ${art.numero_original} — ${tituloVisible(art)}`;
   }
   const pintarPanel = (lado) => {
     const panel = paneles[lado];
@@ -1618,7 +1840,7 @@ function abrirComparador(art, ladoInicial) {
             : valorInicialEmpresa(art);
         if (ed.edit.innerHTML === valorIni) return;
         const texto = ed.edit.textContent || "";
-        if (texto.trim() && !(await uiConfirm("Se perderán los cambios de esta ronda. ¿Restaurar el texto inicial?"))) return;
+        if (texto.trim() && !(await uiConfirm("Se perderán los cambios de esta ronda. ¿Restaurar el texto inicial?", { peligro: true }))) return;
         ed.edit.innerHTML = valorIni;
         ed.edit.focus();
         aplicarCambio(lado, ed.edit.innerHTML);
@@ -1684,6 +1906,7 @@ function abrirComparador(art, ladoInicial) {
   document.body.style.overflow = "hidden";
   // Cierre
   const cerrar = () => {
+    ["izq","der"].forEach((lado) => { const p = paneles[lado]; if (!p) return; if (p._ricoEditor && p._ricoEditor.wrap && p._ricoEditor.wrap.parentNode) { p._ricoEditor.wrap.parentNode.removeChild(p._ricoEditor.wrap); } if (p._ricoEditor) { p._ricoEditor = null; } if (p._ricoView && p._ricoView.parentNode) { p._ricoView.parentNode.removeChild(p._ricoView); p._ricoView = null; } });
     // Refrescar el panel principal por si desde el modal se editó la ronda activa.
     try { renderDetalle(art); } catch (e) { console.warn("renderDetalle al cerrar modal:", e); }
     renderLista();
@@ -1719,6 +1942,16 @@ function abrirComparador(art, ladoInicial) {
         btnGuardar.textContent = txtOrig;
         btnGuardar.disabled = false;
       }, 1500);
+    };
+  }
+  const chkNoMod = modal.querySelector("#comparador-no-modificado");
+  if (chkNoMod) {
+    chkNoMod.checked = !!art.no_modificado;
+    chkNoMod.onchange = () => {
+      art.no_modificado = chkNoMod.checked;
+      if (chkNoMod.checked && !art.texto_no_modificado) art.texto_no_modificado = art.texto_boe || "";
+      persistirArticulo(art);
+      renderLista();
     };
   }
   const backdrop = modal.querySelector(".comparador-backdrop");
@@ -1836,7 +2069,7 @@ function exportarPendientesPDF() {
       '<section class="art">' +
         '<h2>' +
           (art.tipo === "anexo" ? "Anexo " : "Artículo ") + _esc(art.numero_original) +
-          " — " + _esc(art.titulo || "") +
+          " — " + _esc(tituloVisible(art)) +
         '</h2>' +
         '<p class="meta"><strong>Estado:</strong> ' + _esc(estado) +
           ' · <strong>Prioridad:</strong> ' + _esc(prioridad) +
