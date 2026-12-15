@@ -1,5 +1,73 @@
 [
   {
+    "id": "prev-01",
+    "tipo": "previo",
+    "numero_original": "0",
+    "titulo": "Datos previos a la negociación",
+    "texto_boe": "<p>Antes de iniciar la negociación del II Convenio, el comité solicita a la empresa la siguiente documentación. Cada apartado se marcará como entregado cuando se reciba el archivo correspondiente.</p>",
+    "solicitudes": [
+      {
+        "id": "sol-01",
+        "titulo": "Plantilla: nº de empleados por categoría y sexo a fecha de negociación",
+        "entregado": false,
+        "nota": ""
+      },
+      {
+        "id": "sol-02",
+        "titulo": "Antigüedad media por categoría",
+        "entregado": false,
+        "nota": ""
+      },
+      {
+        "id": "sol-03",
+        "titulo": "Contratación: indefinidos vs. temporales vs. ETT, por categoría",
+        "entregado": false,
+        "nota": ""
+      },
+      {
+        "id": "sol-04",
+        "titulo": "Registro retributivo (Real Decreto 902/2020)",
+        "entregado": false,
+        "nota": ""
+      },
+      {
+        "id": "sol-05",
+        "titulo": "Masa salarial total y por categoría (últimos 3 años)",
+        "entregado": false,
+        "nota": ""
+      },
+      {
+        "id": "sol-06",
+        "titulo": "Horas extra por categoría y año",
+        "entregado": false,
+        "nota": ""
+      },
+      {
+        "id": "sol-07",
+        "titulo": "Sistema de evaluación: criterios, quién evalúa, resultados por categoría",
+        "entregado": false,
+        "nota": ""
+      },
+      {
+        "id": "sol-08",
+        "titulo": "Plan de formación y presupuesto",
+        "entregado": false,
+        "nota": ""
+      },
+      {
+        "id": "sol-09",
+        "titulo": "Cuentas anuales depositadas (últimas 3) y resultado del ejercicio",
+        "entregado": false,
+        "nota": ""
+      }
+    ],
+    "rondas": [],
+    "acuerdo": "",
+    "texto_acordado": "",
+    "prioridad": "ALTA",
+    "notas_internas": ""
+  },
+  {
     "id": "art-01",
     "numero_original": "1",
     "titulo": "Objeto",

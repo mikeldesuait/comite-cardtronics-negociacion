@@ -41,17 +41,108 @@ function aplicarEdicionesGuardadas() {
     const ed = ediciones[art.id];
     return ed ? { ...art, ...ed } : art;
   });
+  // IMPORTANTE: .map() crea un array NUEVO. Hay que re-exponerlo a window
+  // o export-docx.js (que lee window.ALL_ARTICLES) seguira viendo el array
+  // viejo SIN las ediciones aplicadas.
+  window.ALL_ARTICLES = ALL_ARTICLES;
 }
 function persistirArticulo(art) {
   const ediciones = cargarDeStorage();
-  ediciones[art.id] = {
+  const payload = {
     rondas: art.rondas || [],
     acuerdo: !!art.acuerdo,
     texto_acordado: art.texto_acordado || "",
     prioridad: art.prioridad || "MEDIA",
     notas_internas: art.notas_internas || ""
   };
+  if (Array.isArray(art.solicitudes)) {
+    payload.solicitudes = art.solicitudes;
+  }
+  ediciones[art.id] = payload;
   if (guardarEnStorage(ediciones)) marcarGuardado();
+}
+
+// ---------- Artículos nuevos (solo en localStorage) ----------
+// Los artículos nuevos (no presentes en articles.json) se guardan aqui.
+// Se insertan en ALL_ARTICLES al arrancar, tras el "padre" si existe.
+const NUEVOS_KEY = "cardtronics_articulos_nuevos_v1";
+function cargarNuevosDeStorage() {
+  try {
+    const raw = localStorage.getItem(NUEVOS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    console.warn("Nuevos art\u00edculos corruptos en localStorage, se ignora:", e);
+    return [];
+  }
+}
+function guardarNuevosEnStorage(arr) {
+  try {
+    localStorage.setItem(NUEVOS_KEY, JSON.stringify(arr));
+    return true;
+  } catch (e) {
+    console.error("No se pudieron guardar los nuevos art\u00edculos:", e);
+    return false;
+  }
+}
+// "19.a" -> "art-19a" ; "52" -> "art-52" ; "18.a" -> "art-18a"
+function normalizarId(numero) {
+  const limpio = String(numero).trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  return "art-" + limpio;
+}
+// "19.a" -> "19" ; "18.a" -> "18" ; "52" -> null
+function _padreDe(numero) {
+  const s = String(numero).trim();
+  const m = s.match(/^(\d+)\./);
+  return m ? m[1] : null;
+}
+// Inserta un articulo nuevo en ALL_ARTICLES en la posicion correcta.
+// Si tiene padre (ej. 19.a -> padre 19), lo mete justo despues del ultimo
+// hermano con ese prefijo. Si no hay padre, lo anade al final.
+function insertarNuevoEnALL(art) {
+  // Por si se llama dos veces (idempotente)
+  const idxExistente = ALL_ARTICLES.findIndex((a) => a.id === art.id);
+  if (idxExistente >= 0) {
+    ALL_ARTICLES[idxExistente] = art;
+    window.ALL_ARTICLES = ALL_ARTICLES;
+    return;
+  }
+  const padre = _padreDe(art.numero_original || "");
+  if (padre) {
+    // Buscar el ultimo articulo cuyo numero_original sea "padre" o "padre.X"
+    const prefijo = padre + ".";
+    let ultimoIdx = -1;
+    for (let i = 0; i < ALL_ARTICLES.length; i++) {
+      const n = String(ALL_ARTICLES[i].numero_original || "");
+      if (n === padre || n.startsWith(prefijo)) ultimoIdx = i;
+    }
+    if (ultimoIdx >= 0) {
+      ALL_ARTICLES.splice(ultimoIdx + 1, 0, art);
+    } else {
+      ALL_ARTICLES.push(art);
+    }
+  } else {
+    // Sin padre: intentar colocarlo por numero ascendente entre los "art-N" simples,
+    // o al final si no es numerico.
+    const numNuevo = parseInt(String(art.numero_original || ""), 10);
+    if (!isNaN(numNuevo)) {
+      let pos = -1;
+      for (let i = 0; i < ALL_ARTICLES.length; i++) {
+        const a = ALL_ARTICLES[i];
+        const n = parseInt(String(a.numero_original || ""), 10);
+        if (!isNaN(n) && n > numNuevo) { pos = i; break; }
+      }
+      if (pos >= 0) ALL_ARTICLES.splice(pos, 0, art);
+      else ALL_ARTICLES.push(art);
+    } else {
+      ALL_ARTICLES.push(art);
+    }
+  }
+  window.ALL_ARTICLES = ALL_ARTICLES;
+}
+// Al arrancar la app: lee nuevos del storage y los mete en ALL_ARTICLES.
+function cargarNuevosEnALL() {
+  const nuevos = cargarNuevosDeStorage();
+  for (const art of nuevos) insertarNuevoEnALL(art);
 }
 // ---------- Modelo de estado deducido ----------
 // PENDIENTE   → sin ronda o ronda activa sin propuesta_comite
@@ -115,6 +206,7 @@ async function cargarArticulos() {
       console.warn("Error cargando " + a.texto_boe_url + ": " + e.message);
     }
   }
+  cargarNuevosEnALL();
   aplicarEdicionesGuardadas();
 }
 // ---------- Lista lateral ----------
@@ -139,12 +231,48 @@ function renderLista() {
     if (art.tipo === "anexo") {
       li.classList.add("es-anexo");
       num.textContent = "[ANEXO] " + art.numero_original + " — " + art.titulo;
+    } else if (art.tipo === "previo") {
+      li.classList.add("es-previo");
+      num.textContent = "[PREVIO] " + art.titulo;
     } else {
       num.textContent = art.numero_original + " — " + art.titulo;
     }
     li.appendChild(dotEstado);
     li.appendChild(dotPrioridad);
     li.appendChild(num);
+    // Boton de borrar: solo para articulos nuevos (guardados en localStorage)
+    const esNuevo = cargarNuevosDeStorage().some((n) => n.id === art.id);
+    if (esNuevo) {
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "art-btn-borrar";
+      btnDel.textContent = "\ud83d\uddd1";
+      btnDel.title = "Eliminar este articulo nuevo";
+      btnDel.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const ok = await uiConfirm(
+          "\u00bfEliminar el art\u00edculo nuevo \"" +
+            art.numero_original + " \u2014 " + art.titulo + "\"?\n" +
+            "Esta acci\u00f3n no se puede deshacer.",
+          { titulo: "Eliminar art\u00edculo", textoAceptar: "Eliminar", textoCancelar: "Cancelar" }
+        );
+        if (!ok) return;
+        // 1) Quitar de localStorage
+        const lista = cargarNuevosDeStorage().filter((n) => n.id !== art.id);
+        guardarNuevosEnStorage(lista);
+        // 2) Quitar de ALL_ARTICLES
+        const idx = ALL_ARTICLES.findIndex((a) => a.id === art.id);
+        if (idx >= 0) ALL_ARTICLES.splice(idx, 1);
+        // 3) Si era el seleccionado, limpiar detalle
+        if (CURRENT_ID === art.id) {
+          CURRENT_ID = null;
+          const det = document.getElementById("article-detail");
+          if (det) det.innerHTML = "";
+        }
+        renderLista();
+      });
+      li.appendChild(btnDel);
+    }
     li.addEventListener("click", () => seleccionarArticulo(art.id));
     ul.appendChild(li);
   });
@@ -186,7 +314,7 @@ function pintarPrioridad(contenedor, art, compacto) {
   contenedor.appendChild(fila);
 }
 // ---------- Render del panel de detalle ----------
-function crearEditorRico({ placeholder, htmlInicial, onInput }) {
+function crearEditorRico({ placeholder, htmlInicial, onInput, historialMax }) {
   const wrap = document.createElement("div");
   wrap.className = "editor-rico";
   const toolbar = document.createElement("div");
@@ -274,11 +402,94 @@ function crearEditorRico({ placeholder, htmlInicial, onInput }) {
     onInput(edit.innerHTML);
   });
   toolbar.appendChild(bLimpiar);
+  // Botón manual: convertir bloques "a | b | c" en <table> HTML.
+  const bTablas = document.createElement("button");
+  bTablas.type = "button";
+  bTablas.title = "Convertir líneas con | en tabla";
+  bTablas.textContent = "Tabla";
+  bTablas.addEventListener("mousedown", (e) => e.preventDefault());
+  bTablas.addEventListener("click", () => {
+    if (edit.querySelector("table")) {
+      alert("Ya hay una tabla en el editor. No se ha tocado nada.");
+      return;
+    }
+    const texto = edit.innerText || "";
+    if (texto.indexOf(" | ") === -1) {
+      alert("No se han detectado líneas con ' | ' para convertir.");
+      return;
+    }
+    const esc = (t) => String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    const lineas = texto.split("\n");
+    const out = [];
+    let i = 0;
+    while (i < lineas.length) {
+      if (lineas[i].indexOf(" | ") !== -1 && lineas[i+1] && lineas[i+1].indexOf(" | ") !== -1) {
+        let j = i;
+        while (j < lineas.length && lineas[j].indexOf(" | ") !== -1) j++;
+        const filas = lineas.slice(i, j).map(l => l.split(" | ").map(c => c.trim()));
+        let html = "<table><thead><tr>";
+        filas[0].forEach(c => { html += `<th>${esc(c)}</th>`; });
+        html += "</tr></thead><tbody>";
+        for (let r = 1; r < filas.length; r++) {
+          html += "<tr>";
+          filas[r].forEach(c => { html += `<td>${esc(c)}</td>`; });
+          html += "</tr>";
+        }
+        html += "</tbody></table>";
+        out.push(html);
+        i = j;
+      } else {
+        out.push(esc(lineas[i]));
+        i++;
+      }
+    }
+    edit.innerHTML = out.join("<br>");
+    onInput(edit.innerHTML);
+  });
+  toolbar.appendChild(bTablas);
+  // --- Historial (deshacer) opcional: pila de HTMLs previos ---
+  const undoStack = [];
+  const maxHist = Number(historialMax) || 0;
+  let ultimoHtml = edit.innerHTML;
+  function registrarHistorial() {
+    if (maxHist <= 0) return;
+    if (edit.innerHTML === ultimoHtml) return;
+    undoStack.push(ultimoHtml);
+    while (undoStack.length > maxHist) undoStack.shift();
+    ultimoHtml = edit.innerHTML;
+    actualizarBtnUndo();
+  }
+  edit.addEventListener("input", registrarHistorial);
+  edit.addEventListener("blur", registrarHistorial);
+  let btnUndo = null;
+  function actualizarBtnUndo() {
+    if (btnUndo) btnUndo.disabled = undoStack.length === 0;
+  }
+  if (maxHist > 0) {
+    separador();
+    btnUndo = document.createElement("button");
+    btnUndo.type = "button";
+    btnUndo.title = "Deshacer (Ctrl+Z)";
+    btnUndo.textContent = "\u21B6";
+    btnUndo.style.cssText = "font-weight:bold";
+    btnUndo.addEventListener("mousedown", (e) => e.preventDefault());
+    btnUndo.addEventListener("click", () => {
+      if (undoStack.length === 0) return;
+      const prev = undoStack.pop();
+      edit.focus();
+      edit.innerHTML = prev;
+      ultimoHtml = edit.innerHTML;
+      onInput(edit.innerHTML);
+      actualizarBtnUndo();
+    });
+    toolbar.appendChild(btnUndo);
+    actualizarBtnUndo();
+  }
   edit.addEventListener("input", () => onInput(edit.innerHTML));
   edit.addEventListener("blur", () => onInput(edit.innerHTML));
   wrap.appendChild(toolbar);
   wrap.appendChild(edit);
-  return { wrap, edit };
+  return { wrap, edit, undo: () => { if (undoStack.length) { edit.innerHTML = undoStack.pop(); ultimoHtml = edit.innerHTML; onInput(edit.innerHTML); actualizarBtnUndo(); } } };
 }
 // ---------- Anexo I: tabla salarial estructurada (readonly) ----------
 let ANEXO_I_JSON = null;
@@ -325,6 +536,202 @@ function renderTablaAnexoI() {
 function renderDetalle(art) {
   const cont = document.getElementById("article-detail");
   cont.innerHTML = "";
+  // --- Bloque especial: solicitudes previas (solo si tipo==="previo") ---
+  if (art.tipo === "previo" && Array.isArray(art.solicitudes)) {
+    const wrap = document.createElement("div");
+    wrap.className = "solicitudes-previas";
+    const h = document.createElement("h3");
+    h.textContent = "Documentación solicitada a la empresa";
+    wrap.appendChild(h);
+    const pInfo = document.createElement("p");
+    pInfo.className = "solicitudes-info";
+    pInfo.textContent = "Marca cada casilla cuando recibas el archivo correspondiente. Puedes añadir una nota con la referencia (nombre de archivo, fecha, etc.).";
+    wrap.appendChild(pInfo);
+    art.solicitudes.forEach((sol) => {
+      const fila = document.createElement("div");
+      fila.className = "solicitud-fila";
+      if (sol.entregado) fila.classList.add("entregada");
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = !!sol.entregado;
+      chk.title = "Marcar como recibido de la empresa";
+      // Campo de fecha de recibido (editable)
+      const fechaInput = document.createElement("input");
+      fechaInput.type = "date";
+      fechaInput.className = "solicitud-fecha";
+      fechaInput.title = "Fecha en que la empresa envió el documento";
+      fechaInput.value = sol.fecha_recibido || "";
+      fechaInput.addEventListener("change", () => {
+        sol.fecha_recibido = fechaInput.value || "";
+        persistirArticulo(art);
+      });
+      chk.addEventListener("change", () => {
+        sol.entregado = chk.checked;
+        if (chk.checked) {
+          // Al marcar, si no tenía fecha, ponemos la de hoy
+          if (!sol.fecha_recibido) {
+            const hoy = new Date();
+            const y = hoy.getFullYear();
+            const m = String(hoy.getMonth() + 1).padStart(2, "0");
+            const d = String(hoy.getDate()).padStart(2, "0");
+            sol.fecha_recibido = y + "-" + m + "-" + d;
+            fechaInput.value = sol.fecha_recibido;
+          }
+        } else {
+          // Al desmarcar, limpiamos la fecha
+          sol.fecha_recibido = "";
+          fechaInput.value = "";
+        }
+        persistirArticulo(art);
+        fila.classList.toggle("entregada", chk.checked);
+        renderLista();
+      });
+      const tit = document.createElement("input");
+      tit.type = "text";
+      tit.className = "solicitud-titulo";
+      tit.placeholder = "Título de la solicitud";
+      tit.value = sol.titulo || "";
+      tit.addEventListener("input", () => {
+        sol.titulo = tit.value;
+        persistirArticulo(art);
+      });
+      const nota = document.createElement("input");
+      nota.type = "text";
+      nota.className = "solicitud-nota";
+      nota.placeholder = "Nota / referencia del archivo recibido";
+      nota.value = sol.nota || "";
+      nota.addEventListener("input", () => {
+        sol.nota = nota.value;
+        persistirArticulo(art);
+      });
+      // --- Bloque de adjunto (IndexedDB) ---
+      const adjWrap = document.createElement("span");
+      adjWrap.className = "solicitud-adjunto";
+      const inputFile = document.createElement("input");
+      inputFile.type = "file";
+      inputFile.style.display = "none";
+      const btnAdj = document.createElement("button");
+      btnAdj.type = "button";
+      btnAdj.className = "solicitud-adjuntar";
+      btnAdj.title = "Adjuntar archivo (máx. 5 MB)";
+      const btnAbrir = document.createElement("button");
+      btnAbrir.type = "button";
+      btnAbrir.className = "solicitud-abrir";
+      btnAbrir.title = "Abrir el archivo adjunto";
+      btnAbrir.textContent = "⬇ Abrir";
+      const btnQuitarAdj = document.createElement("button");
+      btnQuitarAdj.type = "button";
+      btnQuitarAdj.className = "solicitud-quitar-adj";
+      btnQuitarAdj.title = "Quitar el adjunto";
+      btnQuitarAdj.textContent = "✖";
+      const lblAdj = document.createElement("span");
+      lblAdj.className = "solicitud-adj-nombre";
+      function refrescarAdjUI() {
+        const tiene = !!sol.adjunto_id;
+        lblAdj.textContent = tiene ? (sol.adjunto_nombre || "(adjunto)") : "";
+        btnAdj.textContent = tiene ? "📎 Cambiar" : "📎 Adjuntar";
+        btnAbrir.style.display = tiene ? "" : "none";
+        btnQuitarAdj.style.display = tiene ? "" : "none";
+      }
+      refrescarAdjUI();
+      btnAdj.addEventListener("click", () => inputFile.click());
+      inputFile.addEventListener("change", async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        if (!window.AdjuntosDB) { alert("Módulo de adjuntos no disponible."); return; }
+        try {
+          const id = await window.AdjuntosDB.guardar(sol.id, file);
+          // si ya había adjunto anterior, lo borramos
+          if (sol.adjunto_id) {
+            try { await window.AdjuntosDB.borrar(sol.adjunto_id); } catch (_) {}
+          }
+          sol.adjunto_id = id;
+          sol.adjunto_nombre = file.name;
+          sol.adjunto_tamano = file.size;
+          persistirArticulo(art);
+          refrescarAdjUI();
+        } catch (err) {
+          alert("No se pudo adjuntar: " + (err && err.message ? err.message : err));
+        }
+      });
+      btnAbrir.addEventListener("click", async () => {
+        if (!sol.adjunto_id || !window.AdjuntosDB) return;
+        try {
+          const reg = await window.AdjuntosDB.obtener(sol.adjunto_id);
+          if (!reg || !reg.blob) { alert("Adjunto no encontrado."); return; }
+          const url = URL.createObjectURL(reg.blob);
+          window.open(url, "_blank");
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+        } catch (err) {
+          alert("No se pudo abrir: " + (err && err.message ? err.message : err));
+        }
+      });
+      btnQuitarAdj.addEventListener("click", async () => {
+        if (!sol.adjunto_id) return;
+        const ok = await uiConfirm("¿Quitar el adjunto \"" + (sol.adjunto_nombre || "") + "\"?");
+        if (!ok) return;
+        try { await window.AdjuntosDB.borrar(sol.adjunto_id); } catch (_) {}
+        delete sol.adjunto_id;
+        delete sol.adjunto_nombre;
+        delete sol.adjunto_tamano;
+        persistirArticulo(art);
+        refrescarAdjUI();
+      });
+      adjWrap.appendChild(inputFile);
+      adjWrap.appendChild(btnAdj);
+      adjWrap.appendChild(lblAdj);
+      adjWrap.appendChild(btnAbrir);
+      adjWrap.appendChild(btnQuitarAdj);
+      // --- Fin bloque adjunto ---
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "solicitud-borrar";
+      btnDel.title = "Eliminar esta solicitud";
+      btnDel.textContent = "🗑";
+      btnDel.addEventListener("click", async () => {
+        const ok = await uiConfirm("¿Eliminar la solicitud \"" + (sol.titulo || "(sin título)") + "\"?");
+        if (!ok) return;
+        // si tiene adjunto, también lo borramos
+        if (sol.adjunto_id && window.AdjuntosDB) {
+          try { await window.AdjuntosDB.borrar(sol.adjunto_id); } catch (_) {}
+        }
+        const idx = art.solicitudes.indexOf(sol);
+        if (idx >= 0) art.solicitudes.splice(idx, 1);
+        persistirArticulo(art);
+        renderDetalle(art);
+      });
+      fila.appendChild(chk);
+      fila.appendChild(fechaInput);
+      fila.appendChild(tit);
+      fila.appendChild(nota);
+      fila.appendChild(adjWrap);
+      fila.appendChild(btnDel);
+      wrap.appendChild(fila);
+    });
+    const btnAdd = document.createElement("button");
+    btnAdd.type = "button";
+    btnAdd.className = "solicitud-add";
+    btnAdd.textContent = "+ Añadir solicitud";
+    btnAdd.addEventListener("click", () => {
+      let maxN = 0;
+      art.solicitudes.forEach((s) => {
+        const m = /^sol-(\d+)$/.exec(s.id || "");
+        if (m) maxN = Math.max(maxN, parseInt(m[1], 10));
+      });
+      art.solicitudes.push({
+        id: "sol-" + String(maxN + 1).padStart(2, "0"),
+        titulo: "",
+        entregado: false,
+        fecha_recibido: "",
+        nota: "",
+      });
+      persistirArticulo(art);
+      renderDetalle(art);
+    });
+    wrap.appendChild(btnAdd);
+    cont.appendChild(wrap);
+  }
   const estado = estadoDe(art);
   // --- Cabecera compacta en una sola fila ---
   const header = document.createElement("div");
@@ -386,7 +793,22 @@ function renderDetalle(art) {
   // --- Timeline de rondas anteriores (si hay >1) ---
   const rondas = art.rondas || [];
   if (rondas.length > 1) {
-    const bloqueHist = document.createElement("div");
+    // Limpia parrafos vacios generados por contenteditable al renderizar HTML.
+// Elimina <p> que solo contienen <br>, espacios o &nbsp; (uno o varios).
+function limpiarParrafosVacios(html) {
+  if (!html) return "";
+  const cont = document.createElement("div");
+  cont.innerHTML = html;
+  cont.querySelectorAll("p").forEach((p) => {
+    const txt = (p.textContent || "").replace(/\u00a0/g, "").trim();
+    const soloBr = p.querySelectorAll("br").length === p.childNodes.length;
+    if (!txt && (soloBr || p.childNodes.length === 0)) {
+      p.remove();
+    }
+  });
+  return cont.innerHTML;
+}
+const bloqueHist = document.createElement("div");
     bloqueHist.className = "article-block bloque-historico";
     const hHist = document.createElement("h3");
     hHist.textContent = `Rondas anteriores (${rondas.length - 1})`;
@@ -405,16 +827,28 @@ function renderDetalle(art) {
       const pC = document.createElement("div");
       pC.className = "ronda-campo";
       pC.innerHTML = '<strong>Propuesta comité:</strong> ';
-      const spanC = document.createElement("span");
-      spanC.textContent = r.propuesta_comite || "(vacía)";
-      pC.appendChild(spanC);
+      const divC = document.createElement("div");
+      divC.className = "ronda-valor ronda-valor-html";
+      const propuestaHtml = (r.propuesta_comite || "").trim();
+      if (propuestaHtml) {
+        // propuesta_comite es HTML del editor (fuente de confianza: el comité).
+        // Antes usabamos textContent y se veian las etiquetas <p> como texto.
+        // Saneamos: quitamos parrafos vacios (<p><br></p>, <p>&nbsp;</p>, etc.)
+        // que el contenteditable deja al pulsar Enter y generan lineas en blanco.
+        divC.innerHTML = limpiarParrafosVacios(propuestaHtml);
+      } else {
+        divC.textContent = "(vacía)";
+      }
+      pC.appendChild(divC);
       d.appendChild(pC);
       const pE = document.createElement("div");
       pE.className = "ronda-campo";
       pE.innerHTML = '<strong>Texto empresa:</strong> ';
-      const spanE = document.createElement("span");
-      spanE.textContent = r.texto_empresa || "(vacío)";
-      pE.appendChild(spanE);
+      const divE = document.createElement("div");
+      divE.className = "ronda-valor ronda-valor-html";
+      const txtEmp = (r.texto_empresa || "").trim();
+      if (txtEmp) { divE.innerHTML = limpiarParrafosVacios(txtEmp); } else { divE.textContent = "(vacío)"; }
+      pE.appendChild(divE);
       d.appendChild(pE);
       details.appendChild(d);
     });
@@ -466,8 +900,8 @@ function renderDetalle(art) {
       hRef.textContent = `Posición anterior de la empresa (ronda ${rPrev.numero}):`;
       bloqueRef.appendChild(hRef);
       const pRef = document.createElement("div");
-      pRef.className = "texto referencia-texto";
-      pRef.textContent = rPrev.texto_empresa;
+      pRef.className = "texto referencia-texto ronda-valor-html";
+      { const t = (rPrev.texto_empresa || "").trim(); if (t) { pRef.innerHTML = limpiarParrafosVacios(t); } else { pRef.textContent = "(vacío)"; } }
       bloqueRef.appendChild(pRef);
       bloqueActiva.appendChild(bloqueRef);
     }
@@ -917,6 +1351,81 @@ document.addEventListener("DOMContentLoaded", async () => {
   const btnExp = document.getElementById("btn-exportar");
   const btnImp = document.getElementById("btn-importar");
   if (btnExp) btnExp.addEventListener("click", (window.exportarDocxNativo || exportarWord));
+  // --- Boton "Nuevo articulo" (modal propio, solo localStorage) ---
+  const btnNuevo = document.getElementById("btn-nuevo-articulo");
+  if (btnNuevo) {
+    const modalNuevo = document.getElementById("modal-nuevo-articulo");
+    const inpNumero  = document.getElementById("modal-nuevo-numero");
+    const inpTitulo  = document.getElementById("modal-nuevo-titulo-input");
+    const inpTexto   = document.getElementById("modal-nuevo-texto");
+    const divError   = document.getElementById("modal-nuevo-error");
+    const btnCerrar  = document.getElementById("modal-nuevo-cancelar");
+    const btnAceptar = document.getElementById("modal-nuevo-aceptar");
+    const cerrarModalNuevo = () => {
+      if (modalNuevo) modalNuevo.hidden = true;
+      if (divError) { divError.hidden = true; divError.textContent = ""; }
+    };
+    const mostrarErrorNuevo = (msg) => {
+      if (divError) { divError.textContent = msg; divError.hidden = false; }
+    };
+    const abrirModalNuevo = () => {
+      if (!modalNuevo) return;
+      inpNumero.value = "";
+      inpTitulo.value = "";
+      inpTexto.value = "";
+      if (divError) { divError.hidden = true; divError.textContent = ""; }
+      modalNuevo.hidden = false;
+      setTimeout(() => inpNumero.focus(), 50);
+    };
+    btnNuevo.addEventListener("click", abrirModalNuevo);
+    if (btnCerrar) btnCerrar.addEventListener("click", cerrarModalNuevo);
+    if (modalNuevo) {
+      modalNuevo.addEventListener("click", (ev) => {
+        if (ev.target && ev.target.dataset && ev.target.dataset.modalNuevoCerrar) cerrarModalNuevo();
+      });
+    }
+    // Enter en inputs = aceptar
+    const onKey = (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); if (btnAceptar) btnAceptar.click(); } };
+    if (inpNumero) inpNumero.addEventListener("keydown", onKey);
+    if (inpTitulo) inpTitulo.addEventListener("keydown", onKey);
+    if (btnAceptar) {
+      btnAceptar.addEventListener("click", () => {
+        const numero = (inpNumero.value || "").trim();
+        if (!numero) { mostrarErrorNuevo("El número no puede estar vacío."); inpNumero.focus(); return; }
+        const id = normalizarId(numero);
+        if (ALL_ARTICLES.some((a) => a.id === id)) {
+          mostrarErrorNuevo("Ya existe un artículo con id " + id + ". Elige otro número.");
+          inpNumero.focus();
+          return;
+        }
+        const tituloLimpio = (inpTitulo.value || "").trim() || ("Artículo " + numero);
+        const textoLimpio  = (inpTexto.value || "").trim();
+        const nuevo = {
+          id: id,
+          numero: numero,
+          numero_original: numero,
+          titulo: tituloLimpio,
+          tipo: "articulo",
+          capitulo: "",
+          texto_boe: textoLimpio,
+          rondas: [],
+          acuerdo: false,
+          prioridad: "MEDIA",
+          notas_internas: ""
+        };
+        insertarNuevoEnALL(nuevo);
+        const nuevos = cargarNuevosDeStorage();
+        nuevos.push(nuevo);
+        guardarNuevosEnStorage(nuevos);
+        cerrarModalNuevo();
+        renderLista();
+        seleccionarArticulo(id);
+        const status = document.getElementById("status-info");
+        if (status) status.textContent = ALL_ARTICLES.length + " artículos cargados";
+      });
+    }
+  }
+
 });
 // ---------- Comparador a doble panel ----------
 // Abre el modal con dos selectores independientes. Opciones por panel:
@@ -1065,6 +1574,7 @@ function abrirComparador(art, ladoInicial) {
         placeholder: "",
         htmlInicial: "",
         onInput: (html) => aplicarCambio(lado, html),
+        historialMax: 20,
       });
       ed.wrap.classList.add("comparador-rico-editor");
       panel._ricoView.parentNode.insertBefore(ed.wrap, panel._ricoView);
@@ -1189,6 +1699,28 @@ function abrirComparador(art, ladoInicial) {
   document.addEventListener("keydown", onEsc);
   const btnCerrar = modal.querySelector(".comparador-cerrar");
   if (btnCerrar) btnCerrar.onclick = cerrar;
+  const btnGuardar = modal.querySelector(".comparador-guardar");
+  if (btnGuardar) {
+    btnGuardar.onclick = () => {
+      try {
+        persistirArticulo(art);
+        renderDetalle(art);
+        renderLista();
+        actualizarBotonesRonda(art);
+      } catch (e) {
+        console.error("Error al guardar desde comparador:", e);
+        alert("No se pudo guardar: " + e.message);
+        return;
+      }
+      const txtOrig = btnGuardar.textContent;
+      btnGuardar.textContent = "✓ Guardado";
+      btnGuardar.disabled = true;
+      setTimeout(() => {
+        btnGuardar.textContent = txtOrig;
+        btnGuardar.disabled = false;
+      }, 1500);
+    };
+  }
   const backdrop = modal.querySelector(".comparador-backdrop");
   if (backdrop) backdrop.onclick = cerrar;
 }
@@ -1365,14 +1897,17 @@ function exportarCopia() {
     alert("Aún no hay datos que exportar. Trabaja un poco en la app y vuelve a intentarlo.");
     return;
   }
+  const _nuevos = cargarNuevosDeStorage();
   const payload = {
     _meta: {
       app: "comite-cardtronics-negociacion",
       version: 1,
       exportado: new Date().toISOString(),
-      articulos: total
+      articulos: total,
+      nuevos: Array.isArray(_nuevos) ? _nuevos.length : 0
     },
-    datos: mapa
+    datos: mapa,
+    nuevos: Array.isArray(_nuevos) ? _nuevos : []
   };
   const ahora = new Date();
   const pad = (n) => String(n).padStart(2, "0");
@@ -1405,11 +1940,14 @@ function importarCopia(file) {
       alert("El fichero no tiene el formato esperado.");
       return;
     }
+    const nuevosCopia = Array.isArray(obj && obj.nuevos) ? obj.nuevos : null;
     const n = Object.keys(datos).length;
-    const ok = confirm(
-      "Se van a restaurar " + n + " artículos desde el fichero.\n" +
-      "Esto REEMPLAZA los datos actuales del navegador.\n\n¿Continuar?"
-    );
+    const nNuevos = nuevosCopia ? nuevosCopia.length : 0;
+    let msg = "Se van a restaurar " + n + " artículos editados";
+    if (nNuevos > 0) msg += " y " + nNuevos + " artículos nuevos";
+    msg += " desde el fichero.\n";
+    msg += "Esto REEMPLAZA los datos actuales del navegador.\n\n¿Continuar?";
+    const ok = confirm(msg);
     if (!ok) return;
     if (guardarEnStorage(datos)) {
       alert("Copia restaurada. La página se recargará.");

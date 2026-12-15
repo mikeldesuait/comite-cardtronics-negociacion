@@ -110,7 +110,7 @@
       return null;
     };
     const buscarTituloAntes = (idx) => {
-      for (let k = idx - 1; k >= 0 && k >= idx - 8; k--) {
+      for (let k = idx - 1; k >= 0; k--) {
         const r = parseTitulo(txt(parrafos[k]));
         if (r) return r;
       }
@@ -148,25 +148,89 @@
       }
       if (j === -1) continue;
       // Recoger respuesta desde j+1 hasta FIN / siguiente Propuesta / ACUERDO.
+      // Recorremos BLOQUES de alto nivel (p, table, ...) para no perder tablas:
+      // las celdas <p> dentro de <td> se procesan juntas como filas "a | b | c".
       const lineas = [];
       let acepta = false;
-      let k = j + 1;
-      for (; k < parrafos.length; k++) {
-        const s = txt(parrafos[k]);
-        if (esFin(s)) break;
-        if (esEtiquetaPropuesta(s)) break;
-        if (esAcuerdo(s)) break;
-        if (esTituloArticulo(s)) break;
-        if (esLineaAcepto(s)) {
-          if (/\[\s*[xX]\s*\]|[☒☑✓]/.test(s)) acepta = true;
-          continue;
+      let k = j + 1; // índice en parrafos del bloque donde haremos break (se recalcula)
+      // Devuelve el siguiente bloque de alto nivel (hermano a nivel del body)
+      // partiendo de un párrafo cualquiera (que puede estar dentro de <td>).
+      const _siguienteBloque = (nodoP) => {
+        let cur = nodoP;
+        while (cur && cur.parentNode && cur.parentNode !== doc.body) {
+          cur = cur.parentNode;
         }
-        if (s) lineas.push(s);
+        return cur ? cur.nextElementSibling : null;
+      };
+      // Convierte una <table> en líneas de texto: celdas separadas por " | ",
+      // filas separadas por \n. Celdas con varios <p> se unen con " / ".
+      const _tablaATexto = (tabla) => {
+        const salida = [];
+        tabla.querySelectorAll('tr').forEach((tr) => {
+          const celdas = Array.from(tr.children).map((td) => {
+            const ps = td.querySelectorAll('p');
+            if (ps.length > 1) {
+              return Array.from(ps)
+                .map((p) => (p.textContent || '').replace(/\u00a0/g, '').trim())
+                .filter(Boolean)
+                .join(' / ');
+            }
+            return (td.textContent || '').replace(/\u00a0/g, '').trim();
+          });
+          if (celdas.some((c) => c)) salida.push(celdas.join(' | '));
+        });
+        return salida;
+      };
+      // Índice en parrafos del primer <p> que aparece en un bloque (o del siguiente
+      // <p> tras él si el bloque no contiene ninguno). -1 si no se encuentra.
+      const _indiceParrafoDeBloque = (bloque) => {
+        if (!bloque) return -1;
+        const p = bloque.tagName === 'P' ? bloque : bloque.querySelector('p');
+        if (p) return parrafos.indexOf(p);
+        return -1;
+      };
+      // Bloque que contiene la etiqueta "Respuesta de la Empresa"
+      let bloqueActual = parrafos[j];
+      while (bloqueActual && bloqueActual.parentNode && bloqueActual.parentNode !== doc.body) {
+        bloqueActual = bloqueActual.parentNode;
       }
+      let bloque = bloqueActual ? bloqueActual.nextElementSibling : null;
+      let bloqueFin = null; // bloque donde hemos detectado el fin (para recalcular i)
+      while (bloque) {
+        // Texto del bloque (si es <p> o contiene párrafos directos)
+        const s = bloque.tagName === 'TABLE'
+          ? '' // las tablas no llevan etiquetas de control; solo datos
+          : txt(bloque);
+        if (esFin(s)) { bloqueFin = bloque; break; }
+        if (esEtiquetaPropuesta(s)) { bloqueFin = bloque; break; }
+        if (esAcuerdo(s)) { bloqueFin = bloque; break; }
+        if (esTituloArticulo(s)) { bloqueFin = bloque; break; }
+        if (bloque.tagName === 'TABLE') {
+          _tablaATexto(bloque).forEach((l) => lineas.push(l));
+        } else if (esLineaAcepto(s)) {
+          if (/\[\s*[xX]\s*\]|[☒☑✓]/.test(s)) acepta = true;
+        } else if (s) {
+          lineas.push(s);
+        }
+        bloque = _siguienteBloque(bloque) || bloque.nextElementSibling;
+      }
+      // Recalcular k = índice en parrafos del bloque de fin (o del siguiente
+      // párrafo tras el último bloque procesado si no hubo bloque de fin).
+      let _kIdx = bloqueFin ? _indiceParrafoDeBloque(bloqueFin) : -1;
+      if (_kIdx === -1) {
+        // Buscar el primer <p> a nivel raíz que aparezca después del último bloque procesado.
+        // Si no encontramos nada, dejamos k al final de parrafos (fin del documento).
+        if (bloque && bloque.tagName !== 'TABLE') {
+          const _p = bloque.querySelector('p');
+          if (_p) _kIdx = parrafos.indexOf(_p);
+        }
+      }
+      k = _kIdx === -1 ? parrafos.length : _kIdx;
       const info = buscarTituloAntes(i);
       if (!info) { i = k - 1; continue; }
       let respuesta = lineas.join('\n').trim();
       respuesta = limpiarRotulosExport(respuesta);
+      respuesta = convertirTablasPipedATablasHTML(respuesta);
       if (respuesta && respuesta.indexOf(PLACEHOLDER_RESP) !== -1) respuesta = '';
       if (respuesta === PLACEHOLDER_RESP) respuesta = '';
       salida.push({ clave: info.clave, titulo: info.titulo, respuesta, acepta });
@@ -174,6 +238,40 @@
     }
     return salida;
   }
+
+// Convierte bloques de líneas "a | b | c" (≥2 filas consecutivas) en <table> HTML.
+// El resto del texto se mantiene como texto plano (los \n los respeta el editor rico).
+function convertirTablasPipedATablasHTML(texto) {
+  if (!texto || texto.indexOf(" | ") === -1) return texto;
+  const lineas = texto.split("\n");
+  const out = [];
+  let i = 0;
+  while (i < lineas.length) {
+    // ¿Empieza aquí una secuencia de ≥2 líneas con " | "?
+    if (lineas[i].indexOf(" | ") !== -1 && i + 1 < lineas.length && lineas[i+1].indexOf(" | ") !== -1) {
+      let j = i;
+      while (j < lineas.length && lineas[j].indexOf(" | ") !== -1) j++;
+      const filas = lineas.slice(i, j).map(l => l.split(" | ").map(c => c.trim()));
+      const esc = (t) => String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+      let html = "<table><thead><tr>";
+      filas[0].forEach(c => { html += `<th>${esc(c)}</th>`; });
+      html += "</tr></thead><tbody>";
+      for (let r = 1; r < filas.length; r++) {
+        html += "<tr>";
+        filas[r].forEach(c => { html += `<td>${esc(c)}</td>`; });
+        html += "</tr>";
+      }
+      html += "</tbody></table>";
+      out.push(html);
+      i = j;
+    } else {
+      out.push(lineas[i]);
+      i++;
+    }
+  }
+  return out.join("\n");
+}
+
   // Extrae el número de un artículo dado su campo "numero_original" ("Artículo 5")
   function claveDeArticulo(art) {
     if (!art || !art.numero_original) return "";
@@ -392,6 +490,16 @@
     } catch (e) {
       console.warn("[import-docx] no se pudieron cargar los anexos:", e.message);
     }
+    // Art00edculos nuevos (solo en localStorage)
+    try {
+      const rawNuevos = localStorage.getItem("cardtronics_articulos_nuevos_v1");
+      if (rawNuevos) {
+        const nuevos = JSON.parse(rawNuevos);
+        if (Array.isArray(nuevos)) articulos = articulos.concat(nuevos);
+      }
+    } catch (e) {
+      console.warn("[import-docx] no se pudieron cargar los art00edculos nuevos:", e.message);
+    }
     let html;
     try {
       html = await docxAHtml(file);
@@ -451,4 +559,22 @@
   } else {
     window.addEventListener("load", enganchar);
   }
+  // ---------- diagnóstico temporal ----------
+  window.__debugImportRaw = async function(file) {
+    const html = await docxAHtml(file);
+    return extraerRespuestas(html);
+  };
+  window.__debugImport = async function(file) {
+    try {
+      const html = await docxAHtml(file);
+      const detectadas = extraerRespuestas(html);
+      return detectadas.map(d => ({
+        id: d.id,
+        respuesta_recortada: (d.respuesta || "").slice(0, 200),
+        tiene_separador: (d.respuesta || "").includes(" | ")
+      }));
+    } catch (e) {
+      return { error: e.message, stack: e.stack };
+    }
+  };
 })();

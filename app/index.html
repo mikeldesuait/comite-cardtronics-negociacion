@@ -21,6 +21,7 @@
   <main class="app-main">
     <aside class="sidebar">
       <h2>Artículos</h2>
+      <button type="button" id="btn-nuevo-articulo" class="btn-secundario btn-nuevo-articulo" title="Crear un artículo nuevo (ej. 19.a)">➕ Nuevo artículo</button>
       <ul id="article-list" class="article-list">
         <li class="loading">Cargando artículos…</li>
       </ul>
@@ -36,7 +37,10 @@
     <div class="comparador-ventana" role="dialog" aria-modal="true" aria-labelledby="comparador-titulo">
       <div class="comparador-cabecera">
         <h2 id="comparador-titulo">Comparar</h2>
-        <button type="button" class="comparador-cerrar" aria-label="Cerrar">✕</button>
+        <div class="comparador-cab-acciones">
+          <button type="button" class="comparador-guardar" title="Guardar y refrescar">💾 Guardar</button>
+          <button type="button" class="comparador-cerrar" aria-label="Cerrar">✕</button>
+        </div>
       </div>
       <div class="comparador-paneles">
         <div class="comparador-panel" data-lado="izq">
@@ -63,6 +67,7 @@
   <script src="ui-modal.js"></script>
   <script src="export-docx.js"></script>
   <script src="import-docx.js"></script>
+  <script src="adjuntos.js"></script>
   <script src="app.js"></script>
   <!-- Modal de aplicación (sustituye a alert/confirm del navegador) -->
   <div id="modal-app" class="modal-app" hidden>
@@ -73,6 +78,26 @@
       <div class="modal-app__acciones">
         <button type="button" id="modal-app-cancelar" class="btn-secundario" hidden>Cancelar</button>
         <button type="button" id="modal-app-aceptar" class="btn-primario">Aceptar</button>
+      </div>
+    </div>
+  </div>
+  <!-- Modal para crear articulo nuevo -->
+  <div id="modal-nuevo-articulo" class="modal-app" hidden>
+    <div class="modal-app__overlay" data-modal-nuevo-cerrar="1"></div>
+    <div class="modal-app__caja" role="dialog" aria-modal="true" aria-labelledby="modal-nuevo-titulo">
+      <h3 id="modal-nuevo-titulo" class="modal-app__titulo">Nuevo artículo</h3>
+      <div class="modal-app__mensaje modal-nuevo-form">
+        <label for="modal-nuevo-numero">Número del artículo (ej. 19.a, 52):</label>
+        <input type="text" id="modal-nuevo-numero" class="modal-nuevo-input" autocomplete="off" placeholder="19.a">
+        <label for="modal-nuevo-titulo-input">Título:</label>
+        <input type="text" id="modal-nuevo-titulo-input" class="modal-nuevo-input" autocomplete="off" placeholder="(opcional, por defecto: Artículo 19.a)">
+        <label for="modal-nuevo-texto">Texto inicial propuesto por el Comité (opcional):</label>
+        <textarea id="modal-nuevo-texto" class="modal-nuevo-textarea" rows="6" placeholder="Puedes dejarlo vacío y rellenarlo luego con el editor."></textarea>
+        <div id="modal-nuevo-error" class="modal-nuevo-error" hidden></div>
+      </div>
+      <div class="modal-app__acciones">
+        <button type="button" id="modal-nuevo-cancelar" class="btn-secundario">Cancelar</button>
+        <button type="button" id="modal-nuevo-aceptar" class="btn-primario">Crear</button>
       </div>
     </div>
   </div>

@@ -109,6 +109,16 @@ html, body {
   grid-template-columns: 320px 1fr;
   height: calc(100vh - 57px);
 }
+
+@media (max-width: 900px) {
+  .app-main {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .sidebar {
+    max-height: 40vh;
+  }
+}
 /* ---------- Sidebar ---------- */
 .sidebar {
   background: var(--surface);
@@ -170,6 +180,24 @@ html, body {
   height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
+}
+.article-list li .art-btn-borrar {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 0.95rem;
+  padding: 0 0.25rem;
+  line-height: 1;
+  opacity: 0.45;
+  transition: opacity 0.15s ease, color 0.15s ease;
+  flex-shrink: 0;
+}
+.article-list li:hover .art-btn-borrar,
+.article-list li.active .art-btn-borrar {
+  opacity: 1;
+}
+.article-list li .art-btn-borrar:hover {
+  color: #c0392b;
 }
 /* Colores dinámicos que usaremos desde JS con atributos data-* */
 .art-estado-dot[data-estado="PENDIENTE"]       { background: var(--estado-pendiente); }
@@ -878,4 +906,294 @@ textarea:focus {
 }
 .tabla-salarial tbody tr:nth-child(even) td {
   background: #f7f7f7;
+}
+/* --- Botón Guardar en cabecera del comparador --- */
+.comparador-cab-acciones {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.comparador-guardar {
+  background: #16a34a;
+  color: #fff;
+  border: none;
+  padding: 0.45rem 0.9rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.comparador-guardar:hover:not(:disabled) {
+  background: #15803d;
+}
+.comparador-guardar:disabled {
+  background: #86efac;
+  cursor: default;
+}
+/* --- Bloque de solicitudes previas (prev-01) --- */
+.solicitudes-previas {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 1rem 1.2rem;
+  margin-bottom: 1rem;
+}
+.solicitudes-previas h3 {
+  margin: 0 0 0.4rem 0;
+  font-size: 1rem;
+  color: #166534;
+}
+.solicitudes-info {
+  margin: 0 0 0.8rem 0;
+  font-size: 0.85rem;
+  color: #4b5563;
+}
+.solicitud-fila {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.2rem;
+  border-bottom: 1px dashed #d1fae5;
+}
+.solicitud-fila:last-child {
+  border-bottom: none;
+}
+.solicitud-fila input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex-shrink: 0;
+  cursor: pointer;
+  accent-color: #16a34a;
+}
+.solicitud-titulo {
+  flex: 1 1 auto;
+  font-size: 0.9rem;
+  color: #111827;
+}
+.solicitud-fila.entregada .solicitud-titulo {
+  color: #6b7280;
+  text-decoration: line-through;
+}
+.solicitud-nota {
+  flex: 0 1 260px;
+  font-size: 0.85rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+}
+/* --- Solicitudes previas: título editable, borrar y añadir --- */
+.solicitud-fila input.solicitud-titulo {
+  flex: 1 1 auto;
+  font-size: 0.9rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #111827;
+}
+.solicitud-fila input.solicitud-titulo:hover {
+  border-color: #d1d5db;
+}
+.solicitud-fila input.solicitud-titulo:focus {
+  outline: none;
+  border-color: #16a34a;
+  background: #fff;
+}
+.solicitud-fila.entregada input.solicitud-titulo {
+  color: #6b7280;
+  text-decoration: line-through;
+}
+.solicitud-borrar {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  padding: 0.2rem 0.35rem;
+  border-radius: 4px;
+  color: #9ca3af;
+  flex-shrink: 0;
+}
+.solicitud-borrar:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.solicitud-add {
+  margin-top: 0.7rem;
+  background: #16a34a;
+  color: #fff;
+  border: none;
+  padding: 0.4rem 0.85rem;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.solicitud-add:hover {
+  background: #15803d;
+}
+/* --- Solicitudes: campo fecha de recibido --- */
+.solicitud-fila input.solicitud-fecha {
+  flex: 0 0 130px;
+  font-size: 0.82rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  color: #111827;
+  background: #fff;
+}
+.solicitud-fila input.solicitud-fecha:focus {
+  outline: none;
+  border-color: #16a34a;
+}
+.solicitud-fila.entregada input.solicitud-fecha {
+  color: #6b7280;
+}
+/* --- Solicitudes: bloque de adjunto --- */
+.solicitud-adjunto {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+.solicitud-adj-nombre {
+  font-size: 0.78rem;
+  color: #4b5563;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.solicitud-adjuntar,
+.solicitud-abrir,
+.solicitud-quitar-adj {
+  font-size: 0.78rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #374151;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.solicitud-adjuntar:hover,
+.solicitud-abrir:hover {
+  border-color: #16a34a;
+  color: #15803d;
+  background: #f0fdf4;
+}
+.solicitud-quitar-adj {
+  color: #9ca3af;
+  border-color: transparent;
+  padding: 0.2rem 0.35rem;
+}
+.solicitud-quitar-adj:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+/* --- Modal "Nuevo artículo" (localStorage) --- */
+.modal-nuevo-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  min-width: 320px;
+}
+.modal-nuevo-form label {
+  font-weight: 600;
+  font-size: 0.9em;
+  margin-top: 8px;
+}
+.modal-nuevo-input,
+.modal-nuevo-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #cfd4dc;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 1em;
+  box-sizing: border-box;
+}
+.modal-nuevo-textarea {
+  resize: vertical;
+  min-height: 90px;
+}
+.modal-nuevo-input:focus,
+.modal-nuevo-textarea:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+.modal-nuevo-error {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  font-size: 0.9em;
+}
+/* --- Histórico de rondas (bloque "Mostrar / ocultar histórico") --- */
+.ronda-historica {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 10px 0;
+  background: #f8fafc;
+}
+.ronda-titulo {
+  font-size: 1.05em;
+  font-weight: 700;
+  color: #1e40af;
+  margin: 0 0 8px 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #cbd5e1;
+  letter-spacing: 0.02em;
+}
+.ronda-campo {
+  margin: 8px 0 0 0;
+  font-size: 0.95em;
+  color: #334155;
+}
+.ronda-campo strong {
+  color: #0f172a;
+}
+.ronda-valor {
+  margin: 4px 0 0 12px;
+  color: #1f2937;
+  line-height: 1.45;
+}
+.ronda-valor-html p {
+  margin: 0 0 4px 0;
+}
+.ronda-valor-html p:last-child {
+  margin-bottom: 0;
+}
+/* Tablas del texto BOE dentro del editor, comparador e historico
+   (mismo aspecto visual, sin duplicados) */
+.editor-rico-cuerpo table,
+.comparador-rico-view table,
+.ronda-valor-html table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.editor-rico-cuerpo table th,
+.editor-rico-cuerpo table td,
+.comparador-rico-view table th,
+.comparador-rico-view table td,
+.ronda-valor-html table th,
+.ronda-valor-html table td {
+  border: 1px solid #c9ccd1;
+  padding: 4px 6px;
+  vertical-align: top;
+  text-align: left;
+}
+.editor-rico-cuerpo table th,
+.comparador-rico-view table th,
+.ronda-valor-html table th {
+  background: #eef1f4;
+  font-weight: 600;
 }

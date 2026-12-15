@@ -323,6 +323,13 @@
     }));
     return hijos;
   }
+  // Nombre de bookmark válido para Word: solo letras/números/_ (máx 40),
+  // empieza por letra o _ para no chocar con marcadores de Word.
+  function idMarcador(art) {
+    const raw = String((art && art.id) || "art").toLowerCase();
+    const limpio = ("_art_" + raw).replace(/[^a-z0-9_]/g, "_").slice(0, 40);
+    return limpio.replace(/^([^a-z_])/, "_$1");
+  }
   // ----------------------------- ÍNDICE -----------------------------
   function indice(enNegociacion, acordados) {
     const hijos = [];
@@ -352,9 +359,12 @@
         hijos.push(new docx.Paragraph({
           spacing: { before: 40, after: 40, line: 276 },
           indent: { left: 360 },
-          children: [new docx.TextRun({
-            text: tituloDe(art),
-            font: FUENTE, size: TAM.cuerpo, color: COLOR.negro,
+          children: [new docx.InternalHyperlink({
+            anchor: idMarcador(art),
+            children: [new docx.TextRun({
+              text: tituloDe(art),
+              font: FUENTE, size: TAM.cuerpo, style: "Hyperlink",
+            })],
           })],
         }));
       });
@@ -371,9 +381,12 @@
         hijos.push(new docx.Paragraph({
           spacing: { before: 40, after: 40, line: 276 },
           indent: { left: 360 },
-          children: [new docx.TextRun({
-            text: tituloDe(art),
-            font: FUENTE, size: TAM.cuerpo, color: COLOR.gris,
+          children: [new docx.InternalHyperlink({
+            anchor: idMarcador(art),
+            children: [new docx.TextRun({
+              text: tituloDe(art),
+              font: FUENTE, size: TAM.cuerpo, style: "Hyperlink",
+            })],
           })],
         }));
       });
@@ -381,15 +394,150 @@
     return hijos;
   }
   // ----------------------------- BLOQUE ARTÍCULO EN NEGOCIACIÓN -----------------------------
+  function bloqueArticuloPrevio(art) {
+    const out = [];
+    out.push(pSaltoPagina());
+    out.push(new docx.Paragraph({
+      spacing: { before: 0, after: 200, line: 276 },
+      children: [new docx.Bookmark({
+        id: idMarcador(art),
+        children: [new docx.TextRun({
+          text: art.titulo || "Datos previos a la negociación",
+          font: FUENTE, size: TAM.h1, bold: true, color: COLOR.azulOscuro,
+        })],
+      })],
+    }));
+    out.push(pLinea(COLOR.negro, 4));
+    out.push(pVacio(TAM.cuerpo));
+    out.push(new docx.Paragraph({
+      spacing: { before: 0, after: 200, line: 276 },
+      alignment: docx.AlignmentType.JUSTIFIED,
+      children: [new docx.TextRun({
+        text: "Documentación que el Comité solicita a la Empresa antes de iniciar la negociación. Envíe lo que falte en PDF al correo habitual del Comité, indicando en el asunto el número de la solicitud.",
+        font: FUENTE, size: TAM.pequeño, italics: true, color: COLOR.gris,
+      })],
+    }));
+    out.push(pVacio(TAM.cuerpo));
+    const sols = Array.isArray(art.solicitudes) ? art.solicitudes : [];
+    if (!sols.length) {
+      out.push(pCuerpo("No hay solicitudes pendientes.", { italics: true, color: COLOR.gris }));
+      return out;
+    }
+    const borde = { style: "single", size: 4, color: "BFBFBF" };
+    const borders = { top: borde, bottom: borde, left: borde, right: borde, insideHorizontal: borde, insideVertical: borde };
+    const W = { num: 4, tit: 86, rec: 10 }; // porcentajes
+    const margenes = { top: 60, bottom: 60, left: 90, right: 90 };
+    const cabecera = new docx.TableRow({
+      tableHeader: true,
+      children: ["#", "Documentación solicitada", "Recibido"].map((txt, i) => {
+        const ancho = i === 0 ? W.num : (i === 2 ? W.rec : W.tit);
+        return new docx.TableCell({
+          shading: { fill: "E8EEF7" },
+          margins: margenes,
+          verticalAlign: docx.VerticalAlign.CENTER,
+          width: { size: ancho === W.num ? 360 : (ancho === W.rec ? 900 : 7740), type: "dxa" },
+          children: [new docx.Paragraph({
+            alignment: i === 1 ? docx.AlignmentType.LEFT : docx.AlignmentType.CENTER,
+            spacing: { before: 0, after: 0, line: 264 },
+            children: [new docx.TextRun({
+              text: txt, font: FUENTE, size: TAM.pequeño, bold: true, color: COLOR.negro,
+            })],
+          })],
+        });
+      }),
+    });
+    const filas = [cabecera];
+    sols.forEach((s, idx) => {
+      const titulo = (s.titulo || "").trim() || ("Solicitud " + (idx + 1));
+      const nota = (s.nota || "").trim();
+      const recoCeldas = [new docx.Paragraph({
+        spacing: { before: 0, after: nota ? 40 : 0, line: 264 },
+        alignment: docx.AlignmentType.LEFT,
+        children: [new docx.TextRun({
+          text: titulo, font: FUENTE, size: TAM.cuerpo, color: COLOR.negro,
+        })],
+      })];
+      if (nota) {
+        recoCeldas.push(new docx.Paragraph({
+          spacing: { before: 0, after: 0, line: 264 },
+          alignment: docx.AlignmentType.LEFT,
+          children: [new docx.TextRun({
+            text: nota, font: FUENTE, size: TAM.pequeño, italics: true, color: COLOR.gris,
+          })],
+        }));
+      }
+      // Columna "Recibido": casilla + fecha (si entregado y fecha presente)
+      const recChildren = [new docx.Paragraph({
+        alignment: docx.AlignmentType.CENTER,
+        spacing: { before: 0, after: 0, line: 264 },
+        children: [new docx.TextRun({
+          text: s.entregado ? "\u2611" : "\u2610",
+          font: FUENTE, size: TAM.pequeño, color: s.entregado ? "1F7A1F" : COLOR.negro,
+          bold: !!s.entregado,
+        })],
+      })];
+      if (s.entregado && s.fecha_recibido) {
+        const partes = String(s.fecha_recibido).split("-");
+        const fTxt = partes.length === 3 ? (partes[2] + "/" + partes[1] + "/" + partes[0]) : String(s.fecha_recibido);
+        recChildren.push(new docx.Paragraph({
+          alignment: docx.AlignmentType.CENTER,
+          spacing: { before: 0, after: 0, line: 240 },
+          children: [new docx.TextRun({
+            text: fTxt, font: FUENTE, size: 14, color: COLOR.gris,
+          })],
+        }));
+      }
+      filas.push(new docx.TableRow({
+        children: [
+          new docx.TableCell({
+            margins: margenes,
+            verticalAlign: docx.VerticalAlign.CENTER,
+            width: { size: 360, type: "dxa" },
+            children: [new docx.Paragraph({
+              alignment: docx.AlignmentType.CENTER,
+              spacing: { before: 0, after: 0, line: 264 },
+              children: [new docx.TextRun({
+                text: String(idx + 1), font: FUENTE, size: TAM.pequeño, color: COLOR.negro,
+              })],
+            })],
+          }),
+          new docx.TableCell({
+            margins: margenes,
+            verticalAlign: docx.VerticalAlign.CENTER,
+            width: { size: 7740, type: "dxa" },
+            children: recoCeldas,
+          }),
+          new docx.TableCell({
+            margins: margenes,
+            verticalAlign: docx.VerticalAlign.CENTER,
+            width: { size: 900, type: "dxa" },
+            children: recChildren,
+          }),
+        ],
+      }));
+    });
+    out.push(new docx.Table({
+      width: { size: 9000, type: "dxa" },
+      columnWidths: [360, 7740, 900],
+      layout: docx.TableLayoutType.FIXED,
+      borders: borders,
+      rows: filas,
+    }));
+    return out;
+  }
+
   function bloqueArticuloEnNegociacion(art) {
     const out = [];
     // Salto de página + título
     out.push(pSaltoPagina());
     out.push(new docx.Paragraph({
       spacing: { before: 0, after: 200, line: 276 },
-      children: [new docx.TextRun({
-        text: tituloDe(art),
-        font: FUENTE, size: TAM.h1, bold: true, color: COLOR.azulOscuro,
+      children: [new docx.Bookmark({
+        id: idMarcador(art),
+        children: [new docx.TextRun({
+          text: tituloDe(art),
+          font: FUENTE, size: TAM.h1, bold: true, color: COLOR.azulOscuro,
+        })],
       })],
     }));
     out.push(pLinea(COLOR.negro, 4));
@@ -418,7 +566,18 @@
     out.push(pVacio(TAM.cuerpo));
     // Cuerpo del artículo. htmlAParrafos ya pinta tablas (<table>) en su sitio
     // respetando el orden del HTML (antes / tabla / despues / multiples tablas).
-    const html = art.texto_boe || "";
+    // La propuesta del Comite es la fuente de verdad bajo esta etiqueta.
+    // Solo si NO hay propuesta (ronda sin texto) caemos al texto_boe como
+    // referencia inicial. Antes estaba al reves: se usaba el BOE siempre
+    // porque texto_boe nunca esta vacio tras la auditoria.
+    const _rondas = Array.isArray(art.rondas) ? art.rondas : [];
+    const _rActiva = _rondas.length ? _rondas[_rondas.length - 1] : null;
+    let html = "";
+    if (_rActiva && _rActiva.propuesta_comite && _rActiva.propuesta_comite.trim()) {
+      html = _rActiva.propuesta_comite;
+    } else {
+      html = art.texto_boe || "";
+    }
     out.push(...htmlAParrafos(html, {}));
     // Separador: RESPUESTA DE LA EMPRESA (hueco nuevo para esta ronda)
     out.push(pVacio(TAM.cuerpo));
@@ -438,9 +597,12 @@
     out.push(pSaltoPagina());
     out.push(new docx.Paragraph({
       spacing: { before: 0, after: 200, line: 276 },
-      children: [new docx.TextRun({
-        text: tituloDe(art),
-        font: FUENTE, size: TAM.h1, bold: true, color: COLOR.azulOscuro,
+      children: [new docx.Bookmark({
+        id: idMarcador(art),
+        children: [new docx.TextRun({
+          text: tituloDe(art),
+          font: FUENTE, size: TAM.h1, bold: true, color: COLOR.azulOscuro,
+        })],
       })],
     }));
     out.push(pLinea(COLOR.negro, 4));
@@ -493,6 +655,7 @@
       // resto del exportador vea rondas / textos actualizados.
       if (ed.rondas) art.rondas = ed.rondas;
       if (ed.texto_acordado !== undefined) art.texto_acordado = ed.texto_acordado;
+      if (Array.isArray(ed.solicitudes)) art.solicitudes = ed.solicitudes;
       if (ed.acuerdo !== undefined) art.acuerdo = !!ed.acuerdo;
       if (est === "ACORDADO") acordados.push({ art, est });
       else enNegociacion.push({ art, est });
@@ -523,7 +686,11 @@
       hijos.push(pCuerpo("No hay artículos en negociación.", { italics: true, color: COLOR.gris }));
     } else {
       enNegociacion.forEach(({ art }) => {
-        hijos.push(...bloqueArticuloEnNegociacion(art));
+        if (art && art.tipo === "previo") {
+          hijos.push(...bloqueArticuloPrevio(art));
+        } else {
+          hijos.push(...bloqueArticuloEnNegociacion(art));
+        }
       });
     }
     // Sección 2
