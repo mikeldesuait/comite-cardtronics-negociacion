@@ -287,7 +287,6 @@ function renderLista() {
       badge.title = "Aceptado el texto del BOE tal cual (sin propuesta del Comité)";
       li.appendChild(badge);
     }
-    // Boton de borrar: solo para articulos nuevos (guardados en localStorage)
     const esNuevo = cargarNuevosDeStorage().some((n) => n.id === art.id);
     if (esNuevo) {
       const btnDel = document.createElement("button");
@@ -1128,47 +1127,9 @@ const bloqueHist = document.createElement("div");
       bloqueActiva.appendChild(bloqueRef);
     }
   }
-  if (art.id === "anexo-i") {
-    // Propuesta del comité: tabla readonly (Anexo I)
-    const labCA = document.createElement("label");
-    labCA.className = "ronda-label";
-    labCA.textContent = "Propuesta del comité (tabla salarial):";
-    bloqueActiva.appendChild(labCA);
-    const tablaProp = renderTablaAnexoI();
-    bloqueActiva.appendChild(tablaProp);
-    // Si no existe ronda, crearla con la tabla como propuesta
-    if (!rondaActiva(art)) {
-      art.rondas = art.rondas || [];
-      art.rondas.push({
-        numero: 1,
-        propuesta_comite: tablaProp.innerHTML || "",
-        texto_empresa: ""
-      });
-      persistirArticulo(art);
-    }
-    // Respuesta de la empresa: misma tabla readonly + textarea
-    const labEA = document.createElement("label");
-    labEA.className = "ronda-label";
-    labEA.textContent = "Respuesta de la empresa (cambios sobre la tabla):";
-    bloqueActiva.appendChild(labEA);
-    bloqueActiva.appendChild(renderTablaAnexoI());
-    const taE = document.createElement("textarea");
-    taE.className = "anexo-i-textarea";
-    taE.rows = 6;
-    taE.placeholder = "Indica los cambios que la empresa propone, celda a celda. Ej.: Grupo 03, 2027: 19.400,00 € (en lugar de 19.380,00 €).";
-    const raE = rondaActiva(art);
-    if (raE && raE.texto_empresa) taE.value = raE.texto_empresa;
-    taE.addEventListener("input", () => {
-      const ra = rondaActiva(art);
-      if (!ra) return;
-      ra.texto_empresa = taE.value;
-      persistirArticulo(art);
-      renderLista();
-      actualizarBotonesRonda(art);
-    });
-    bloqueActiva.appendChild(taE);
-  } else {
     const labC = document.createElement("label");
+
+
     labC.className = "ronda-label";
     labC.textContent = "Propuesta del comité:";
     bloqueActiva.appendChild(labC);
@@ -1190,24 +1151,6 @@ const bloqueHist = document.createElement("div");
         actualizarBotonesRonda(art);
       }
     });
-    // Si es anexo con texto_boe_url y el editor está vacío (sin propuesta guardada), cargar texto BOE
-    if (art.tipo === "anexo" && art.texto_boe_url && (!r || !(r.propuesta_comite && r.propuesta_comite.trim()))) {
-      fetch(urlRecurso(art.texto_boe_url))
-        .then((resp) => {
-          if (!resp.ok) throw new Error("HTTP " + resp.status);
-          return resp.text();
-        })
-        .then((html) => {
-          // Doble check: no pisar si el usuario ya empezó a escribir mientras cargaba
-          if (edC.edit.innerHTML && edC.edit.innerHTML.trim() !== "") return;
-          edC.edit.innerHTML = html;
-          // NO disparamos "input": así el editor muestra el texto BOE
-          // sin que se persista como propuesta hasta que el humano escriba.
-        })
-        .catch((e) => {
-          console.warn("No se pudo cargar el anexo BOE:", e.message);
-        });
-    }
     bloqueActiva.appendChild(edC.wrap);
     // -------- Editor rico: respuesta empresa --------
     const labE = document.createElement("label");
@@ -1227,7 +1170,6 @@ const bloqueHist = document.createElement("div");
       }
     });
     bloqueActiva.appendChild(edE.wrap);
-  }
   // Acciones
   const acciones = document.createElement("div");
   acciones.className = "acciones-ronda";
@@ -2191,6 +2133,77 @@ function importarCopia(file) {
   };
   reader.readAsText(file);
 }
+function initModalNuevoAnexo() {
+  const btn = document.getElementById("btn-nuevo-anexo");
+  const modal = document.getElementById("modal-nuevo-anexo");
+  if (!btn || !modal) return;
+  const inpNumero = document.getElementById("modal-nuevo-anexo-numero");
+  const inpTitulo = document.getElementById("modal-nuevo-anexo-titulo-input");
+  const divError  = document.getElementById("modal-nuevo-anexo-error");
+  const btnCerrar = document.getElementById("modal-nuevo-anexo-cancelar");
+  const btnAceptar = document.getElementById("modal-nuevo-anexo-aceptar");
+  const cerrar = () => {
+    modal.hidden = true;
+    if (divError) { divError.hidden = true; divError.textContent = ""; }
+  };
+  const mostrarError = (msg) => {
+    if (divError) { divError.textContent = msg; divError.hidden = false; }
+  };
+  const abrir = () => {
+    inpNumero.value = "";
+    inpTitulo.value = "";
+    if (divError) { divError.hidden = true; divError.textContent = ""; }
+    modal.hidden = false;
+    setTimeout(() => inpNumero.focus(), 50);
+  };
+  btn.addEventListener("click", abrir);
+  if (btnCerrar) btnCerrar.addEventListener("click", cerrar);
+  modal.addEventListener("click", (ev) => {
+    if (ev.target && ev.target.dataset && ev.target.dataset.modalNuevoAnexoCerrar) cerrar();
+  });
+  const onKey = (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      if (btnAceptar) btnAceptar.click();
+    }
+  };
+  inpNumero.addEventListener("keydown", onKey);
+  inpTitulo.addEventListener("keydown", onKey);
+  btnAceptar.addEventListener("click", () => {
+    const numCrudo = (inpNumero.value || "").trim();
+    if (!numCrudo) { mostrarError("El número del anexo no puede estar vacío."); inpNumero.focus(); return; }
+    const numLimpio = numCrudo.toUpperCase().replace(/^ANEXO\s+/, "");
+    if (!numLimpio) { mostrarError("Número inválido."); inpNumero.focus(); return; }
+    const id = "anexo-" + numLimpio.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (ALL_ARTICLES.some((a) => a.id === id)) {
+      mostrarError("Ya existe un anexo con id " + id + ". Usa otro número.");
+      inpNumero.focus();
+      return;
+    }
+    const tituloLimpio = (inpTitulo.value || "").trim();
+    if (!tituloLimpio) { mostrarError("El título no puede estar vacío."); inpTitulo.focus(); return; }
+    const nuevo = {
+      id: id,
+      tipo: "anexo",
+      numero_original: "ANEXO " + numLimpio,
+      titulo: tituloLimpio,
+      texto_boe: "",
+      prioridad: "MEDIA",
+    };
+    const lista = cargarNuevosDeStorage();
+    lista.push(nuevo);
+    if (!guardarNuevosEnStorage(lista)) {
+      mostrarError("No se pudo guardar el anexo (¿cuota de almacenamiento llena?).");
+      return;
+    }
+    insertarNuevoEnALL(nuevo);
+    cerrar();
+    renderLista();
+    seleccionarArticulo(id);
+    const status = document.getElementById("status-info");
+    if (status) status.textContent = ALL_ARTICLES.length + " artículos cargados";
+  });
+}
 (function engancharExtras() {
   function init() {
     const btnExp = document.getElementById("btn-copia-export");
@@ -2205,6 +2218,7 @@ function importarCopia(file) {
         e.target.value = "";
       });
     }
+    initModalNuevoAnexo();
   }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

@@ -199,6 +199,26 @@ html, body {
 .article-list li .art-btn-borrar:hover {
   color: #c0392b;
 }
+.article-list li .art-btn-restaurar {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  padding: 0 0.25rem;
+  line-height: 1;
+  opacity: 0.55;
+  transition: opacity 0.15s ease, color 0.15s ease;
+  flex-shrink: 0;
+  color: #d68910;
+}
+.article-list li:hover .art-btn-restaurar,
+.article-list li.active .art-btn-restaurar {
+  opacity: 1;
+}
+.article-list li .art-btn-restaurar:hover {
+  color: #b9770e;
+}
+
 /* Colores dinámicos que usaremos desde JS con atributos data-* */
 .art-estado-dot[data-estado="PENDIENTE"]       { background: var(--estado-pendiente); }
 .art-estado-dot[data-estado="PROPUESTO"]       { background: var(--estado-propuesto); }

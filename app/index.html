@@ -15,13 +15,14 @@
       <button type="button" id="btn-importar" class="btn-secundario">📥 Importar respuesta</button>
       <button type="button" id="btn-copia-export" class="btn-secundario">💾 Copia</button>
       <button type="button" id="btn-copia-import" class="btn-secundario">📂 Restaurar</button>
+      <button type="button" id="btn-nuevo-articulo" class="btn-secundario" title="Crear un artículo nuevo (ej. 19.a)">➕ Nuevo artículo</button>
+      <button type="button" id="btn-nuevo-anexo" class="btn-secundario" title="Crear un anexo nuevo">➕ Nuevo anexo</button>
       <input type="file" id="copia-file-input" accept="application/json,.json" hidden />
     </div>
   </header>
   <main class="app-main">
     <aside class="sidebar">
       <h2>Artículos</h2>
-      <button type="button" id="btn-nuevo-articulo" class="btn-secundario btn-nuevo-articulo" title="Crear un artículo nuevo (ej. 19.a)">➕ Nuevo artículo</button>
       <ul id="article-list" class="article-list">
         <li class="loading">Cargando artículos…</li>
       </ul>
@@ -101,6 +102,24 @@
       <div class="modal-app__acciones">
         <button type="button" id="modal-nuevo-cancelar" class="btn-secundario">Cancelar</button>
         <button type="button" id="modal-nuevo-aceptar" class="btn-primario">Crear</button>
+      </div>
+    </div>
+  </div>
+  <!-- Modal para crear anexo nuevo -->
+  <div id="modal-nuevo-anexo" class="modal-app" hidden>
+    <div class="modal-app__overlay" data-modal-nuevo-anexo-cerrar="1"></div>
+    <div class="modal-app__caja" role="dialog" aria-modal="true" aria-labelledby="modal-nuevo-anexo-titulo">
+      <h3 id="modal-nuevo-anexo-titulo" class="modal-app__titulo">Nuevo anexo</h3>
+      <div class="modal-app__mensaje modal-nuevo-form">
+        <label for="modal-nuevo-anexo-numero">Número del anexo (en romano, ej. III, IV):</label>
+        <input type="text" id="modal-nuevo-anexo-numero" class="modal-nuevo-input" autocomplete="off" placeholder="III">
+        <label for="modal-nuevo-anexo-titulo-input">Título descriptivo (sin repetir "Anexo III"):</label>
+        <input type="text" id="modal-nuevo-anexo-titulo-input" class="modal-nuevo-input" autocomplete="off" placeholder="Acuerdo de teletrabajo">
+        <div id="modal-nuevo-anexo-error" class="modal-nuevo-error" hidden></div>
+      </div>
+      <div class="modal-app__acciones">
+        <button type="button" id="modal-nuevo-anexo-cancelar" class="btn-secundario">Cancelar</button>
+        <button type="button" id="modal-nuevo-anexo-aceptar" class="btn-primario">Crear</button>
       </div>
     </div>
   </div>

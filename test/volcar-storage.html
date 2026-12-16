@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>Volcar localStorage</title>
+<body style="font-family:monospace;padding:1rem;background:#111;color:#eee">
+<h1 style="font-size:1rem">Volcado de localStorage (diagnóstico)</h1>
+<div id="out">Leyendo…</div>
+<script>
+const out = document.getElementById('out');
+const raw = localStorage.getItem('cardtronics_negociacion_v1');
+if (!raw) { out.textContent = 'No hay datos en cardtronics_negociacion_v1'; }
+else {
+  try {
+    const data = JSON.parse(raw);
+    const ids = Object.keys(data);
+    out.innerHTML = '<p>Claves: ' + ids.length + '</p>' + ids.map(id => {
+      const v = data[id];
+      const rondas = Array.isArray(v.rondas) ? v.rondas : [];
+      return '<details style="margin:.5rem 0"><summary>' + id + ' — rondas: ' + rondas.length + '</summary>'
+        + '<pre style="white-space:pre-wrap;background:#000;padding:.5rem">'
+        + JSON.stringify(v, null, 2)
+        + '</pre></details>';
+    }).join('');
+  } catch (e) { out.textContent = 'Error parseando: ' + e.message; }
+}
+</script>
+</body></html>
