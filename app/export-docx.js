@@ -309,7 +309,7 @@
       alignment: docx.AlignmentType.CENTER,
       spacing: { before: 0, after: 200, line: 276 },
       children: [new docx.TextRun({
-        text: "I CONVENIO COLECTIVO",
+        text: "II CONVENIO COLECTIVO",
         font: FUENTE,
         size: TAM.subtitulo,
         bold: true,
@@ -834,7 +834,7 @@
     // Construcción del documento
     const doc = new docx.Document({
       creator: "Comité Cardtronics",
-      title: "I Convenio Cardtronics — Negociación",
+      title: "II Convenio Cardtronics — Negociación",
       description: "Documento de negociación artículo por artículo",
       styles: {
         default: {
@@ -857,7 +857,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "I_Convenio_Cardtronics_" + fechaArchivo + ".docx";
+    a.download = "II_Convenio_Cardtronics_" + fechaArchivo + ".docx";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

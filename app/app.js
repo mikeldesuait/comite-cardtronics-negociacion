@@ -1,5 +1,5 @@
 // ============================================================
-//  Comité Cardtronics — negociación I Convenio Colectivo
+//  Comité Cardtronics — negociación II Convenio Colectivo
 //  Modelo: rondas acumulativas. El comité propone siempre,
 //  la empresa responde siempre. Acuerdo = clic manual del comité.
 // ============================================================
@@ -1475,12 +1475,12 @@ async function exportarWord() {
 <html lang="es" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
 <head>
 <meta charset="utf-8">
-<title>I Convenio Cardtronics — Estado de negociación</title>
+<title>II Convenio Cardtronics — Estado de negociación</title>
 <style>${estilos}</style>
 </head>
 <body>
 <div class="cab">
-  <h1>I Convenio Colectivo Cardtronics</h1>
+  <h1>II Convenio Colectivo Cardtronics</h1>
   <div class="meta">Estado de negociación · ${fechaLarga}</div>
 </div>
 <p class="instrucciones">
@@ -1497,7 +1497,7 @@ ${renderizarSeccion2()}
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `I_Convenio_Cardtronics_${fechaArchivo}.doc`;
+  a.download = `II_Convenio_Cardtronics_${fechaArchivo}.doc`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
@@ -2048,7 +2048,7 @@ function exportarPendientesPDF() {
     '.box.nota{background:#f0f7f0;border-left-color:#3a7a3a;font-style:italic}' +
     '@media print{.no-print{display:none}}' +
     '</style></head><body>' +
-    '<h1>Negociación I Convenio Cardtronics — Pendientes</h1>' +
+    '<h1>Negociación II Convenio Cardtronics — Pendientes</h1>' +
     '<p class="sub">Generado: ' + _esc(fecha) + ' · Total pendientes: ' + pendientes.length + '</p>' +
     '<div class="resumen">' +
       '<span>PENDIENTE: ' + porEstado.PENDIENTE + '</span>' +
