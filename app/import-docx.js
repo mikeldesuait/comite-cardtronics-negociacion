@@ -27,7 +27,7 @@
       .trim();
   }
   // Devuelve true si el texto contiene la casilla de aceptación marcada:
-  //   [X] Marque con una X si está de acuerdo con la propuesta del comité sin cambios
+  //   [X] Marque con una X si está de acuerdo con la propuesta de la RLPT sin cambios
   function detectarAcepta(texto) {
     if (!texto) return false;
     return /\[\s*[xX]\s*\]\s*Marque con una X si est[aá] de acuerdo con la propuesta del com[ií]t[eé]/i.test(texto);
@@ -41,6 +41,9 @@
     let t = String(s);
     const BLOQUE_EMPRESA = "▼ RESPUESTA DE LA EMPRESA — modifique DEBAJO lo que proponga ▼";
     const BLOQUE_REFERENCIA = "▼ REFERENCIA — Propuesta del comité (NO editar aquí) ▼";
+    // Alias nuevo: la etiqueta del DOCX exportado pasó a "Propuesta de la RLPT".
+    // Aceptamos ambos para no romper la importación de DOCX de ida y vuelta antiguos.
+    const BLOQUE_REFERENCIA_RLPT = "▼ REFERENCIA — Propuesta de la RLPT (NO editar aquí) ▼";
     // 1) Si aparece el bloque EMPRESA (última ocurrencia), quedarse con lo posterior
     const idxEmp = t.lastIndexOf(BLOQUE_EMPRESA);
     if (idxEmp !== -1) {
@@ -48,9 +51,15 @@
       return t.replace(/^[\s\u00a0]+/, "").trim();
     }
     // 2) Si solo aparece el bloque REFERENCIA, igual
-    const idxRef = t.lastIndexOf(BLOQUE_REFERENCIA);
+    const idxRefOld = t.lastIndexOf(BLOQUE_REFERENCIA);
+    const idxRefNew = t.lastIndexOf(BLOQUE_REFERENCIA_RLPT);
+    // Elegir la ocurrencia más tardía (la que esté más al final del DOCX) y
+    // cortar con la longitud del bloque correcto.
+    let idxRef = -1, lenRef = 0;
+    if (idxRefNew > idxRefOld) { idxRef = idxRefNew; lenRef = BLOQUE_REFERENCIA_RLPT.length; }
+    else if (idxRefOld !== -1) { idxRef = idxRefOld; lenRef = BLOQUE_REFERENCIA.length; }
     if (idxRef !== -1) {
-      t = t.slice(idxRef + BLOQUE_REFERENCIA.length);
+      t = t.slice(idxRef + lenRef);
       return t.replace(/^[\s\u00a0]+/, "").trim();
     }
     // 3) Sin rótulos: devolver tal cual
@@ -157,7 +166,7 @@
   // Devuelve [{ numero, titulo, respuesta }]
   function extraerRespuestas(html) {
     // Parser por párrafos (el export NO usa tablas):
-    //   [título <strong>] -> "Propuesta del Comité" -> CUERPO ->
+    //   [título <strong>] -> "Propuesta de la RLPT" (o "del Comité" en DOCX antiguos) -> CUERPO ->
     //   "Respuesta de la Empresa" -> [respuesta] -> "[FIN-RESPUESTA-CARTRONICS]"
     // Los artículos acordados usan "ACUERDO ALCANZADO" y no tienen "Respuesta".
     const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -183,7 +192,7 @@
       }
       return null;
     };
-    const esEtiquetaPropuesta = (s) => /^\s*Propuesta\s+del\s+Com[ií]t[eé]\s*$/i.test(s);
+    const esEtiquetaPropuesta = (s) => /^\s*Propuesta\s+(del\s+Com[ií]t[eé]|de\s+la\s+RLPT)\s*$/i.test(s);
     const esEtiquetaRespuesta = (s) => /^\s*Respuesta\s+de\s+la\s+Empresa\s*$/i.test(s);
     const esFin = (s) => s.indexOf(MARCADOR_FIN_RESP) !== -1;
     const esLineaAcepto  = (s) => /Marque\s+con\s+una\s+[xX]\s+si\s+est[aá]\s+de\s+acuerdo\s+con\s+la\s+propuesta\s+del\s+com[ií]t[eé]/i.test(s);
@@ -203,7 +212,7 @@
     for (let i = 0; i < parrafos.length; i++) {
       if (!esEtiquetaPropuesta(txt(parrafos[i]))) continue;
       // Buscar la siguiente "Respuesta de la Empresa" (puede haber cuerpo entre medias).
-      // Si aparece otra "Propuesta del Comité" o "ACUERDO ALCANZADO" antes, se aborta este bloque.
+      // Si aparece otra "Propuesta de la RLPT" (o "del Comité") o "ACUERDO ALCANZADO" antes, se aborta este bloque.
       let j = -1;
       for (let k = i + 1; k < parrafos.length; k++) {
         const s = txt(parrafos[k]);
@@ -414,7 +423,7 @@
         resumen.sinCambios.push({ numero: det.clave, titulo: det.titulo });
         continue;
       }
-      // Empresa replica la propuesta del comité → acepta sin cambios
+      // Empresa replica la propuesta de la RLPT → acepta sin cambios
       if (ultima && propuesta && normalizarTexto(propuesta) === normalizarTexto(nueva)) {
         ultima.empresa_acepta_sin_cambios = true;
         ultima.texto_empresa = nueva;

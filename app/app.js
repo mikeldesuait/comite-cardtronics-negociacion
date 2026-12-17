@@ -284,7 +284,7 @@ function renderLista() {
       const badge = document.createElement("span");
       badge.className = "art-badge-no-mod";
       badge.textContent = "Sin cambios";
-      badge.title = "Aceptado el texto del BOE tal cual (sin propuesta del Comité)";
+      badge.title = "Aceptado el texto del BOE tal cual (sin propuesta de la RLPT)";
       li.appendChild(badge);
     }
     const esNuevo = cargarNuevosDeStorage().some((n) => n.id === art.id);
@@ -1047,7 +1047,7 @@ const bloqueHist = document.createElement("div");
       d.appendChild(h);
       const pC = document.createElement("div");
       pC.className = "ronda-campo";
-      pC.innerHTML = '<strong>Propuesta comité:</strong> ';
+      pC.innerHTML = '<strong>Propuesta RLPT:</strong> ';
       const divC = document.createElement("div");
       divC.className = "ronda-valor ronda-valor-html";
       const propuestaHtml = (r.propuesta_comite || "").trim();
@@ -1131,11 +1131,11 @@ const bloqueHist = document.createElement("div");
 
 
     labC.className = "ronda-label";
-    labC.textContent = "Propuesta del comité:";
+    labC.textContent = "Propuesta de la RLPT:";
     bloqueActiva.appendChild(labC);
-    // -------- Editor rico: propuesta comité --------
+    // -------- Editor rico: propuesta RLPT --------
     const edC = crearEditorRico({
-      placeholder: "Escribe aquí la propuesta del comité para esta ronda…",
+      placeholder: "Escribe aquí la propuesta de la RLPT para esta ronda…",
       htmlInicial: r ? (r.propuesta_comite || "") : (art.texto_boe || ""),
       onInput: (html) => {
         if (!rondaActiva(art)) {
@@ -1190,7 +1190,7 @@ const bloqueHist = document.createElement("div");
     if (!ra) return;
     const propuesta = (ra.texto_empresa || "").trim();
     if (!propuesta) return;
-    // Si es aceptación sin enmiendas, el texto final es la propuesta del comité.
+    // Si es aceptación sin enmiendas, el texto final es la propuesta de la RLPT.
     const borrador = ra.empresa_acepta_sin_cambios
       ? (ra.propuesta_comite || "").trim()
       : propuesta;
@@ -1203,7 +1203,7 @@ const bloqueHist = document.createElement("div");
   btnNuevaRonda.textContent = "↻ Nueva ronda";
   btnNuevaRonda.disabled = !(r && r.propuesta_comite && r.propuesta_comite.trim() &&
                              r.texto_empresa && r.texto_empresa.trim());
-  if (btnNuevaRonda.disabled) btnNuevaRonda.title = "Necesitas propuesta comité y texto empresa en la ronda activa";
+  if (btnNuevaRonda.disabled) btnNuevaRonda.title = "Necesitas propuesta RLPT y texto empresa en la ronda activa";
   btnNuevaRonda.addEventListener("click", () => {
     const rondasArr = art.rondas || [];
     const ultima = rondasArr[rondasArr.length - 1];
@@ -1289,7 +1289,7 @@ function actualizarBotonesRonda(art) {
   }
   if (btnNueva) {
     btnNueva.disabled = !(tieneEmpresa && tienePropuesta);
-    btnNueva.title = (tieneEmpresa && tienePropuesta) ? "" : "Necesitas propuesta comité y texto empresa en la ronda activa";
+    btnNueva.title = (tieneEmpresa && tienePropuesta) ? "" : "Necesitas propuesta RLPT y texto empresa en la ronda activa";
   }
   // Actualizar badge de estado arriba
   const badge = document.querySelector(".estado-badge");
@@ -1421,7 +1421,7 @@ async function exportarWord() {
       const tienePropuesta = est.propuesta && est.propuesta.trim();
       const propuestaHtml = tienePropuesta
         ? est.propuesta
-        : "<span class=\"vacio\">(Sin propuesta del comité todavía)</span>";
+        : "<span class=\"vacio\">(Sin propuesta de la RLPT todavía)</span>";
       const tieneRespuesta = est.respuesta && est.respuesta.trim();
       const respuestaHtml = tieneRespuesta
         ? est.respuesta
@@ -1429,7 +1429,7 @@ async function exportarWord() {
       return `
 <div class="art-bloque">
   <p class="art-titulo">${tituloArticulo(art)}</p>
-  <p class="etiqueta">Propuesta del comité</p>
+  <p class="etiqueta">Propuesta de la RLPT</p>
   <div class="propuesta-comite">${propuestaHtml}</div>
   <p class="etiqueta">Respuesta de la empresa</p>
   <div class="respuesta-empresa" data-art="${art.numero_original}" data-campo="respuesta">${respuestaHtml}</div>
@@ -2018,8 +2018,8 @@ function exportarPendientesPDF() {
           ' · <strong>Rondas:</strong> ' + (art.rondas ? art.rondas.length : 0) +
         '</p>' +
         (propuesta
-          ? '<p class="lbl">Propuesta del comité:</p><div class="box">' + _nl2br(propuesta) + '</div>'
-          : '<p class="lbl">Propuesta del comité: <em>(sin propuesta todavía)</em></p>') +
+          ? '<p class="lbl">Propuesta de la RLPT:</p><div class="box">' + _nl2br(propuesta) + '</div>'
+          : '<p class="lbl">Propuesta de la RLPT: <em>(sin propuesta todavía)</em></p>') +
         (respuesta
           ? '<p class="lbl">Respuesta de la empresa:</p><div class="box emp">' + _nl2br(respuesta) + '</div>'
           : '') +
@@ -2125,6 +2125,9 @@ function importarCopia(file) {
     const ok = confirm(msg);
     if (!ok) return;
     if (guardarEnStorage(datos)) {
+      if (Array.isArray(nuevosCopia)) {
+        guardarNuevosEnStorage(nuevosCopia);
+      }
       alert("Copia restaurada. La página se recargará.");
       location.reload();
     } else {

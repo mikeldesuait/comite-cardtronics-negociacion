@@ -346,7 +346,7 @@
       alignment: docx.AlignmentType.CENTER,
       spacing: { before: 0, after: 800, line: 276 },
       children: [new docx.TextRun({
-        text: "Comité de Empresa",
+        text: "Representación de las personas trabajadoras (RLPT)",
         font: FUENTE,
         size: TAM.cuerpo,
         italics: true,
@@ -479,7 +479,7 @@
       spacing: { before: 0, after: 200, line: 276 },
       alignment: docx.AlignmentType.JUSTIFIED,
       children: [new docx.TextRun({
-        text: "Documentación que el Comité solicita a la Empresa antes de iniciar la negociación. Envíe lo que falte en PDF al correo habitual del Comité, indicando en el asunto el número de la solicitud.",
+        text: "Documentación que la RLPT solicita a la Empresa antes de iniciar la negociación. Envíe lo que falte en PDF al correo habitual de la RLPT, indicando en el asunto el número de la solicitud.",
         font: FUENTE, size: TAM.pequeño, italics: true, color: COLOR.gris,
       })],
     }));
@@ -609,7 +609,7 @@
     out.push(pLinea(COLOR.negro, 4));
     out.push(pVacio(TAM.cuerpo));
     // --- Posición anterior de la empresa (ronda inmediatamente anterior, si existe) ---
-    // Se pinta ANTES de la propuesta del comité, igual que en la UI.
+    // Se pinta ANTES de la propuesta de la RLPT, igual que en la UI.
     // La etiqueta es DISTINTA del literal exacto "Respuesta de la Empresa" para
     // que import-docx.js no la capture como respuesta nueva.
     if (Array.isArray(art.rondas) && art.rondas.length >= 2) {
@@ -627,12 +627,12 @@
         out.push(pVacio(TAM.cuerpo));
       }
     }
-    // Etiqueta propuesta comité
-    out.push(pEtiqueta("Propuesta del Comité"));
+    // Etiqueta propuesta RLPT
+    out.push(pEtiqueta("Propuesta de la RLPT"));
     out.push(pVacio(TAM.cuerpo));
     // Cuerpo del artículo. htmlAParrafos ya pinta tablas (<table>) en su sitio
     // respetando el orden del HTML (antes / tabla / despues / multiples tablas).
-    // La propuesta del Comite es la fuente de verdad bajo esta etiqueta.
+    // La propuesta de la RLPT es la fuente de verdad bajo esta etiqueta.
     // Solo si NO hay propuesta (ronda sin texto) caemos al texto_boe como
     // referencia inicial. Antes estaba al reves: se usaba el BOE siempre
     // porque texto_boe nunca esta vacio tras la auditoria.
@@ -780,7 +780,7 @@
       spacing: { before: 0, after: 240, line: 276 },
       alignment: docx.AlignmentType.JUSTIFIED,
       children: [new docx.TextRun({
-        text: "Cada artículo incluye la propuesta del comité y, debajo, un bloque \u00abRespuesta de la Empresa\u00bb delimitado por l\u00edneas. Escriba su respuesta \u00fanicamente entre esas l\u00edneas. Si no escribe nada, se entender\u00e1 que no hay respuesta. No modifique el texto de la propuesta del comit\u00e9.",
+        text: "Cada artículo incluye la propuesta de la RLPT y, debajo, un bloque \u00abRespuesta de la Empresa\u00bb delimitado por l\u00edneas. Escriba su respuesta \u00fanicamente entre esas l\u00edneas. Si no escribe nada, se entender\u00e1 que no hay respuesta. No modifique el texto de la propuesta del comit\u00e9.",
         font: FUENTE, size: TAM.pequeño, italics: true, color: COLOR.gris,
       })],
     }));
