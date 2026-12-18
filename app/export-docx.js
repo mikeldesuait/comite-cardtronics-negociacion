@@ -297,7 +297,7 @@
   function tituloDe(art) {
     const n = art.numero != null ? art.numero : (art.numero_original || "");
     const t = (typeof tituloVisible === "function" ? tituloVisible(art) : (art.titulo || ""));
-    if (/^ANEXO\s+/i.test(n)) return ("Anexo " + n.replace(/^ANEXO\s+/i, "") + (t ? " — " + t : "")).trim();
+    if (/^ANEXO\s+/i.test(n)) return ("Artículo " + n + (t ? " — " + t : "")).trim();
     return ("Artículo " + n + (t ? " — " + t : "")).trim();
   }
   // ----------------------------- PORTADA -----------------------------
@@ -373,6 +373,112 @@
     const raw = String((art && art.id) || "art").toLowerCase();
     const limpio = ("_art_" + raw).replace(/[^a-z0-9_]/g, "_").slice(0, 40);
     return limpio.replace(/^([^a-z_])/, "_$1");
+  }
+  // --- Histórico de rondas (anexo al final del DOCX) ---
+  // IDs de bookmark para el ancla del histórico: prefijo "hist_" + idMarcador
+  // para no colisionar con el id del artículo (_art_...) ni con otros bookmarks.
+  function idHist(art) {
+    return "hist" + idMarcador(art);
+  }
+  // Devuelve true si el artículo tiene histórico que mostrar:
+  // al menos 2 rondas y alguna ronda distinta de la activa con contenido
+  // (propuesta o respuesta).
+  function tieneHistorico(art) {
+    if (!Array.isArray(art && art.rondas)) return false;
+    if (art.rondas.length < 2) return false;
+    for (let i = 0; i < art.rondas.length - 1; i++) {
+      const r = art.rondas[i] || {};
+      const p = (r.propuesta_comite || "").trim();
+      const e = (r.texto_empresa || "").trim();
+      if (p || e) return true;
+    }
+    return false;
+  }
+  // Bloque del histórico de UN artículo para el anexo (con bookmark para
+  // que el enlace desde el cuerpo aterrice aquí, y enlace "volver" al final).
+  function bloqueHistoricoArticulo(art) {
+    const out = [];
+    const rondas = Array.isArray(art.rondas) ? art.rondas : [];
+    const nRondas = rondas.length - 1; // excluye la activa
+    // Cabecera con BOOKMARK envolviendo el título del bloque.
+    out.push(new docx.Paragraph({
+      spacing: { before: 240, after: 120, line: 276 },
+      children: [new docx.Bookmark({
+        id: idHist(art),
+        children: [new docx.TextRun({
+          text: "Histórico — " + tituloDe(art),
+          font: FUENTE, size: TAM.h2, bold: true, color: COLOR.azulOscuro,
+        })],
+      })],
+    }));
+    out.push(pLinea(COLOR.negro, 4));
+    out.push(pVacio(TAM.cuerpo));
+    // Texto original (BOE) como punto de partida del histórico.
+    // Se muestra antes de las rondas para que el lector vea de donde se parte.
+    if ((art.texto_boe || "").trim()) {
+      out.push(pEtiqueta("Texto original (BOE)"));
+      out.push(pVacio(TAM.cuerpo));
+      out.push(...htmlAParrafos(art.texto_boe || "", {}));
+      out.push(pVacio(TAM.cuerpo));
+      out.push(pLinea(COLOR.linea, 6));
+      out.push(pVacio(TAM.cuerpo));
+    }
+    // Recorremos rondas 1..N-1 (sin la activa).
+    for (let i = 0; i < rondas.length - 1; i++) {
+      const r = rondas[i] || {};
+      const numR = r.numero || (i + 1);
+      const propuesta = (r.propuesta_comite || "").trim();
+      const respuesta = (r.texto_empresa || "").trim();
+      if (!propuesta && !respuesta) continue;
+      if (propuesta) {
+        out.push(pEtiqueta("Ronda " + numR + " · Propuesta RLPT"));
+        out.push(pVacio(TAM.cuerpo));
+        out.push(...htmlAParrafos(propuesta, {}));
+        out.push(pVacio(TAM.cuerpo));
+      }
+      if (respuesta) {
+        out.push(pEtiqueta("Ronda " + numR + " · Respuesta empresa"));
+        out.push(pVacio(TAM.cuerpo));
+        out.push(...htmlAParrafos(respuesta, {}));
+        out.push(pVacio(TAM.cuerpo));
+      }
+      out.push(pLinea(COLOR.linea, 6));
+      out.push(pVacio(TAM.cuerpo));
+    }
+    // Enlace de vuelta al artículo en el cuerpo.
+    out.push(new docx.Paragraph({
+      spacing: { before: 0, after: 240, line: 276 },
+      children: [new docx.InternalHyperlink({
+        anchor: idMarcador(art),
+        children: [new docx.TextRun({
+          text: "→ Volver al artículo: " + tituloDe(art),
+          font: FUENTE, size: TAM.cuerpo, color: COLOR.azulOscuro, underline: {},
+        })],
+      })],
+    }));
+    return out;
+  }
+  // Anexo completo al final del DOCX: solo artículos con histórico.
+  function bloqueAnexoHistorico(articles) {
+    const out = [];
+    const conHist = (articles || []).filter(tieneHistorico);
+    if (!conHist.length) return out;
+    out.push(pSaltoPagina());
+    out.push(new docx.Paragraph({
+      spacing: { before: 0, after: 200, line: 276 },
+      children: [new docx.TextRun({
+        text: "Anexo — Histórico de rondas de negociación",
+        font: FUENTE, size: TAM.h1, bold: true, color: COLOR.azulOscuro,
+      })],
+    }));
+    out.push(pLinea(COLOR.negro, 4));
+    out.push(pVacio(TAM.cuerpo));
+    out.push(pCuerpo("Este anexo recoge las rondas anteriores de cada artículo. La ronda activa (la que requiere respuesta de la Empresa) está en el cuerpo del documento.", { italics: true, color: COLOR.gris }));
+    out.push(pVacio(TAM.cuerpo));
+    conHist.forEach((art) => {
+      out.push(...bloqueHistoricoArticulo(art));
+    });
+    return out;
   }
   // ----------------------------- ÍNDICE -----------------------------
   function indice(enNegociacion, acordados, noModificados) {
@@ -608,6 +714,26 @@
     }));
     out.push(pLinea(COLOR.negro, 4));
     out.push(pVacio(TAM.cuerpo));
+    // --- Enlace al histórico (solo si hay rondas anteriores con contenido) ---
+    if (tieneHistorico(art)) {
+      const nRondasHist = (art.rondas || []).length - 1;
+      out.push(new docx.Paragraph({
+        spacing: { before: 0, after: 240, line: 276 },
+        children: [
+          new docx.InternalHyperlink({
+            anchor: idHist(art),
+            children: [new docx.TextRun({
+              text: "→ Ver histórico (" + nRondasHist + " rondas)",
+              font: FUENTE, size: TAM.cuerpo, color: COLOR.azulOscuro, underline: {},
+            })],
+          }),
+          new docx.TextRun({
+            text: "  (también al final del documento)",
+            font: FUENTE, size: TAM.pequeño, italics: true, color: COLOR.gris,
+          }),
+        ],
+      }));
+    }
     // --- Posición anterior de la empresa (ronda inmediatamente anterior, si existe) ---
     // Se pinta ANTES de la propuesta de la RLPT, igual que en la UI.
     // La etiqueta es DISTINTA del literal exacto "Respuesta de la Empresa" para
@@ -831,6 +957,8 @@
         hijos.push(...bloqueArticuloNoModificado(art));
       });
     }
+    // --- Anexo: histórico de rondas (solo si algún artículo lo tiene) ---
+    hijos.push(...bloqueAnexoHistorico(ALL));
     // Construcción del documento
     const doc = new docx.Document({
       creator: "Comité Cardtronics",

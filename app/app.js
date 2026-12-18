@@ -8,6 +8,16 @@ const PRIORIDADES = ["ALTA", "MEDIA", "BAJA"];
 let ALL_ARTICLES = [];
 let CURRENT_ID = null;
 let timerIndicador = null;
+
+// Devuelve la propuesta "efectiva" de una ronda: si tiene propuesta_comite
+// con contenido, la respeta; si está vacía, cae a art.texto_boe (igual que
+// hace el exportador del DOCX). NO modifica el storage.
+function propuestaEfectiva(art, ronda) {
+  if (ronda && ronda.propuesta_comite && ronda.propuesta_comite.trim()) {
+    return ronda.propuesta_comite;
+  }
+  return (art && art.texto_boe) || "";
+}
 // ---------- Capa de persistencia ----------
 function cargarDeStorage() {
   try {
@@ -183,6 +193,32 @@ function cargarNuevosEnALL() {
   const nuevos = cargarNuevosDeStorage();
   for (const art of nuevos) insertarNuevoEnALL(art);
 }
+// Reordena ALL_ARTICLES con el orden de presentacion pedido:
+//   1) articulos existentes (no nuevos, tipo !== anexo)
+//   2) anexos existentes (no nuevos, tipo === anexo)
+//   3) articulos nuevos (localStorage, tipo !== anexo)
+//   4) anexos nuevos (localStorage, tipo === anexo)
+// Es O(n) y se llama tras cargar y antes de pintar; no rompe insertarNuevoEnALL.
+function reordenarALL() {
+  const idsNuevos = new Set(cargarNuevosDeStorage().map((n) => n.id));
+  const buckets = { artEx: [], anxEx: [], artNu: [], anxNu: [] };
+  for (const a of ALL_ARTICLES) {
+    const esNuevo = idsNuevos.has(a.id);
+    const esAnexo = a.tipo === "anexo";
+    if (esAnexo) (esNuevo ? buckets.anxNu : buckets.anxEx).push(a);
+    else         (esNuevo ? buckets.artNu : buckets.artEx).push(a);
+  }
+  const orden = [
+    ...buckets.artEx,
+    ...buckets.artNu,
+    ...buckets.anxEx,
+    ...buckets.anxNu,
+  ];
+  // Mutar EN SITIO (misma referencia) para que cualquier variable o window
+  // que apunte a este array vea el nuevo orden, sin depender de reasignaciones.
+  ALL_ARTICLES.splice(0, ALL_ARTICLES.length, ...orden);
+  window.ALL_ARTICLES = ALL_ARTICLES;
+}
 // ---------- Modelo de estado deducido ----------
 // PENDIENTE   → sin ronda o ronda activa sin propuesta_comite
 // PROPUESTO   → ronda activa con propuesta_comite pero sin texto_empresa
@@ -193,7 +229,7 @@ function estadoDe(art) {
   const rondas = art.rondas || [];
   if (rondas.length === 0) return "PENDIENTE";
   const r = rondas[rondas.length - 1];
-  if (!r.propuesta_comite || !r.propuesta_comite.trim()) return "PENDIENTE";
+  if (!propuestaEfectiva(art, r).trim()) return "PENDIENTE";
   if (!r.texto_empresa || !r.texto_empresa.trim()) return "PROPUESTO";
   // empresa_acepta_sin_cambios solo cuenta si hay texto_empresa (arriba ya lo garantiza)
   return "RESPONDIDO";
@@ -233,7 +269,7 @@ async function cargarArticulos() {
   window.ALL_ARTICLES = ALL_ARTICLES;
   // Paso A: cargar el HTML de cada anexo y meterlo en texto_boe.
   // El exportador ya sabe pintar <table> como tabla real dentro de la celda.
-  for (const a of anexos) {
+  for (const a of ALL_ARTICLES.filter((x) => x.tipo === "anexo")) {
     if (a.texto_boe) continue;
     if (!a.texto_boe_url) continue;
     try {
@@ -246,10 +282,12 @@ async function cargarArticulos() {
     }
   }
   cargarNuevosEnALL();
+  reordenarALL();
   aplicarEdicionesGuardadas();
 }
 // ---------- Lista lateral ----------
 function renderLista() {
+  reordenarALL();
   const ul = document.getElementById("article-list");
   ul.innerHTML = "";
   ALL_ARTICLES.forEach((art) => {
@@ -1136,7 +1174,7 @@ const bloqueHist = document.createElement("div");
     // -------- Editor rico: propuesta RLPT --------
     const edC = crearEditorRico({
       placeholder: "Escribe aquí la propuesta de la RLPT para esta ronda…",
-      htmlInicial: r ? (r.propuesta_comite || "") : (art.texto_boe || ""),
+      htmlInicial: propuestaEfectiva(art, r),
       onInput: (html) => {
         if (!rondaActiva(art)) {
           art.rondas = art.rondas || [];
@@ -1201,7 +1239,7 @@ const bloqueHist = document.createElement("div");
   btnNuevaRonda.type = "button";
   btnNuevaRonda.className = "btn-secundario";
   btnNuevaRonda.textContent = "↻ Nueva ronda";
-  btnNuevaRonda.disabled = !(r && r.propuesta_comite && r.propuesta_comite.trim() &&
+  btnNuevaRonda.disabled = !(r && propuestaEfectiva(art, r).trim() &&
                              r.texto_empresa && r.texto_empresa.trim());
   if (btnNuevaRonda.disabled) btnNuevaRonda.title = "Necesitas propuesta RLPT y texto empresa en la ronda activa";
   btnNuevaRonda.addEventListener("click", () => {
@@ -1282,7 +1320,7 @@ function actualizarBotonesRonda(art) {
   const btnAcordar = document.querySelector(".acciones-ronda .btn-primario");
   const btnNueva = document.querySelector(".acciones-ronda .btn-secundario");
   const tieneEmpresa = !!(r && r.texto_empresa && r.texto_empresa.trim());
-  const tienePropuesta = !!(r && r.propuesta_comite && r.propuesta_comite.trim());
+  const tienePropuesta = !!(r && propuestaEfectiva(art, r).trim());
   if (btnAcordar) {
     btnAcordar.disabled = !tieneEmpresa;
     btnAcordar.title = tieneEmpresa ? "" : "La empresa aún no ha propuesto texto";
@@ -1392,7 +1430,7 @@ function _escaparHtml(s) {
 function _estadoArticulo(art) {
   const rondas = art.rondas || [];
   const ultima = rondas[rondas.length - 1];
-  const propuesta = ultima ? (ultima.propuesta_comite || "") : (art.texto_boe || "");
+  const propuesta = propuestaEfectiva(art, ultima);
   const respuesta = ultima ? (ultima.texto_empresa || "") : "";
   return { propuesta, respuesta, acordado: !!art.acuerdo, textoAcordado: art.texto_acordado || "" };
 }
@@ -1639,7 +1677,7 @@ function valorDeOpcion(art, opcionId) {
   const rondas = art.rondas || [];
   const ultima = rondas[rondas.length - 1];
   if (opcionId === "activa-comite") {
-    const guardado = ultima ? (ultima.propuesta_comite || "") : "";
+    const guardado = propuestaEfectiva(art, ultima);
     // Si está vacío, mostrar el valor inicial (BOE en ronda 1, propuesta anterior en ronda N)
     return guardado.trim() ? guardado : valorInicialComite(art);
   }
@@ -1684,7 +1722,7 @@ function abrirComparador(art, ladoInicial) {
   } else if (foco === "activa-empresa") {
     const rondas = art.rondas || [];
     const ultima = rondas[rondas.length - 1];
-    const comiteTieneTexto = ultima && (ultima.propuesta_comite || "").trim();
+    const comiteTieneTexto = ultima && propuestaEfectiva(art, ultima).trim();
     refPorDefecto = comiteTieneTexto ? "activa-comite" : "boe";
   } else {
     refPorDefecto = opts.find((o) => o.id !== foco)?.id || foco;

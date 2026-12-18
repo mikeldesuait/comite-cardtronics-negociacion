@@ -72,7 +72,20 @@
     "numero_original": "1",
     "titulo": "Objeto",
     "texto_boe": "<p>El objeto del presente II Convenio Colectivo de Empresa, en lo sucesivo convenio, es regular las condiciones de trabajo del personal de Cardtronics Spain SLU, dentro de las normas de aplicación que se recogen en el presente capítulo.</p>",
-    "rondas": [],
+    "rondas": [
+      {
+        "numero": 1,
+        "propuesta_comite": "<p>PRUEBA RONDA 1 — propuesta inicial del comité sobre el objeto del convenio.</p>",
+        "texto_empresa": "<p>PRUEBA RONDA 1 — respuesta de la empresa rechazando la propuesta inicial.</p>",
+        "fecha": "2026-01-15"
+      },
+      {
+        "numero": 2,
+        "propuesta_comite": "<p>PRUEBA RONDA 2 (ACTIVA) — propuesta revisada del comité.</p>",
+        "texto_empresa": "",
+        "fecha": "2026-02-20"
+      }
+    ],
     "acuerdo": "",
     "texto_acordado": "",
     "prioridad": "MEDIA",
@@ -643,5 +656,31 @@
     "texto_acordado": "",
     "prioridad": "ALTA",
     "notas_internas": "Importe con tres decimales exactos: 60,625 €. Remite al acuerdo de 26/07/2022 (Ley 10/2021) — no incluido como anexo, pero conviene localizarlo."
+  },
+  {
+    "id": "anx-01",
+    "numero_original": "ANEXO I",
+    "titulo": "Tablas salariales",
+    "texto_boe": "",
+    "rondas": [],
+    "acuerdo": "",
+    "texto_acordado": "",
+    "prioridad": "MEDIA",
+    "notas_internas": "",
+    "tipo": "anexo",
+    "texto_boe_url": "data/anexo-I-cuerpo.html"
+  },
+  {
+    "id": "anx-02",
+    "numero_original": "ANEXO II",
+    "titulo": "Medidas para la igualdad y no discriminación y protocolo de actuación frente a violencia contra personas LGTBI",
+    "texto_boe": "",
+    "rondas": [],
+    "acuerdo": "",
+    "texto_acordado": "",
+    "prioridad": "MEDIA",
+    "notas_internas": "",
+    "tipo": "anexo",
+    "texto_boe_url": "data/anexo-II-cuerpo.html"
   }
 ]

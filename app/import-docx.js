@@ -214,13 +214,22 @@
       // Buscar la siguiente "Respuesta de la Empresa" (puede haber cuerpo entre medias).
       // Si aparece otra "Propuesta de la RLPT" (o "del Comité") o "ACUERDO ALCANZADO" antes, se aborta este bloque.
       let j = -1;
+      // Necesitamos la clave del bloque ANTES de buscar la etiqueta de respuesta,
+      // porque el cuerpo de algunos anexos repite su propio título ("Anexo I — ...")
+      // como subtítulo interno. Ese subtítulo NO debe abortar la búsqueda.
+      const _infoPre = buscarTituloAntes(i);
       for (let k = i + 1; k < parrafos.length; k++) {
         const s = txt(parrafos[k]);
         if (esEtiquetaRespuesta(s)) { j = k; break; }
         if (esEtiquetaPropuesta(s)) break;
         if (esAcuerdo(s)) break;
         if (esFin(s)) break;
-        if (esTituloArticulo(s)) break;
+        if (esTituloArticulo(s)) {
+          const _it = parseTitulo(s);
+          // Si es el mismo bloque (mismo ART:N o ANX:X) → subtítulo interno, seguir.
+          if (_it && _infoPre && _it.clave === _infoPre.clave) continue;
+          break;
+        }
       }
       if (j === -1) continue;
       // Recoger respuesta desde j+1 hasta FIN / siguiente Propuesta / ACUERDO.
@@ -253,6 +262,7 @@
       }
       let bloque = bloqueActual ? bloqueActual.nextElementSibling : null;
       let bloqueFin = null; // bloque donde hemos detectado el fin (para recalcular i)
+      const info = buscarTituloAntes(i);
       while (bloque) {
         // Texto del bloque (si es <p> o contiene párrafos directos)
         const s = bloque.tagName === 'TABLE'
@@ -261,7 +271,11 @@
         if (esFin(s)) { bloqueFin = bloque; break; }
         if (esEtiquetaPropuesta(s)) { bloqueFin = bloque; break; }
         if (esAcuerdo(s)) { bloqueFin = bloque; break; }
-        if (esTituloArticulo(s)) { bloqueFin = bloque; break; }
+        if (esTituloArticulo(s)) {
+          const _infoTitulo = parseTitulo(s);
+          if (!_infoTitulo || _infoTitulo.clave !== info.clave) { bloqueFin = bloque; break; }
+          // Mismo artículo/anexo repitiendo su encabezado dentro del cuerpo: ignorar y seguir.
+        }
         if (bloque.tagName === 'TABLE') {
           const htmlTabla = htmlSanitizadoDeBloque(bloque);
           if (htmlTabla) lineas.push(htmlTabla);
@@ -292,7 +306,6 @@
         }
       }
       k = _kIdx === -1 ? parrafos.length : _kIdx;
-      const info = buscarTituloAntes(i);
       if (!info) { i = k - 1; continue; }
       let respuesta = lineas.join('\n').trim();
       respuesta = limpiarRotulosExport(respuesta);
@@ -301,6 +314,7 @@
       if (info.clave === 'ART:23') {
         console.log('[DBG-23] respuesta HTML (primeros 800):', respuesta.slice(0, 800));
       }
+      console.log('[TRACE] i=', i, 'clave=', info.clave, 'titulo=', info.titulo, 'len=', (respuesta||'').length);
       salida.push({ clave: info.clave, titulo: info.titulo, respuesta, acepta });
       i = k - 1;
     }
@@ -453,7 +467,7 @@
         // Existe respuesta distinta → crear nueva ronda
         rondas.push({
           numero: (ultima.numero || 1) + 1,
-          propuesta_comite: "",
+          propuesta_comite: art.texto_boe || "",
           texto_empresa: nueva,
           empresa_acepta_sin_cambios: false,
         });
@@ -516,16 +530,6 @@
     } catch (e) {
       await uiAlert("No se pudo cargar ../data/articles.json. ¿Estás sirviendo la app con un servidor local?");
       return;
-    }
-    // Anexos: mismo criterio que app.js (se concatenan a ALL_ARTICLES)
-    try {
-      const respAnexos = await fetch("../data/anexos-negociacion.json", { cache: "no-store" });
-      if (respAnexos.ok) {
-        const anexos = await respAnexos.json();
-        articulos = articulos.concat(anexos);
-      }
-    } catch (e) {
-      console.warn("[import-docx] no se pudieron cargar los anexos:", e.message);
     }
     // Art00edculos nuevos (solo en localStorage)
     try {
