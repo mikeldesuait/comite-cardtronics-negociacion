@@ -10,3 +10,8 @@ Thumbs.db
 
 # Auditorías temporales de desarrollo
 .tmp-audit/
+
+# Backups con timestamp (patrón _NNNN)
+*.bak_*
+diag-*.html
+*.log

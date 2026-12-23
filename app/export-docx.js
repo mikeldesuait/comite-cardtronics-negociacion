@@ -222,8 +222,20 @@
         const inner = nodo.innerHTML || "";
         if (!inner.replace(/<[^>]+>/g, "").trim()) continue;
         out.push(pCuerpo(htmlATextRuns(inner, Object.assign({}, opts, { bold: true })), { after: 160 }));
+      } else if (tag === "div" || tag === "section") {
+        // div/section: si contiene bloques (p, ul, h1-6, table, blockquote...) RECURSAMOS
+        // para respetar la estructura. Si solo tiene texto/inline, lo tratamos como un párrafo.
+        const innerHtml = nodo.innerHTML || "";
+        if (!innerHtml.replace(/<[^>]+>/g, "").trim()) continue;
+        if (
+          /<\s*(p|ul|ol|blockquote|h[1-6]|table|div|section)\b/i.test(innerHtml)
+        ) {
+          recorrer(nodo);
+        } else {
+          out.push(pCuerpo(htmlATextRuns(innerHtml, opts)));
+        }
       } else {
-        // div, span, otros: tratamos su contenido como párrafo suelto
+        // span, em, strong, otros: tratamos su contenido como párrafo suelto
         const inner = nodo.innerHTML || "";
         if (!inner.replace(/<[^>]+>/g, "").trim()) continue;
         out.push(pCuerpo(htmlATextRuns(inner, opts)));
@@ -303,13 +315,25 @@
   // ----------------------------- PORTADA -----------------------------
   function portada(fechaLarga) {
     const hijos = [];
+    // Textos de portada configurables (localStorage). Si no hay nada, se usan los valores por defecto.
+    let _pTitulo = "II CONVENIO COLECTIVO";
+    let _pEmpresa = "CARDTRONICS";
+    let _pSubtitulo = "DOCUMENTO DE NEGOCIACIÓN";
+    try {
+      const _t = localStorage.getItem("cardtronics_portada_titulo");
+      if (_t !== null && _t.trim() !== "") _pTitulo = _t;
+      const _e = localStorage.getItem("cardtronics_portada_empresa");
+      if (_e !== null && _e.trim() !== "") _pEmpresa = _e;
+      const _s = localStorage.getItem("cardtronics_portada_subtitulo");
+      if (_s !== null && _s.trim() !== "") _pSubtitulo = _s;
+    } catch (_) {}
     // Espacio superior
     for (let i = 0; i < 8; i++) hijos.push(pVacio(TAM.cuerpo));
     hijos.push(new docx.Paragraph({
       alignment: docx.AlignmentType.CENTER,
       spacing: { before: 0, after: 200, line: 276 },
       children: [new docx.TextRun({
-        text: "II CONVENIO COLECTIVO",
+        text: _pTitulo,
         font: FUENTE,
         size: TAM.subtitulo,
         bold: true,
@@ -321,7 +345,7 @@
       alignment: docx.AlignmentType.CENTER,
       spacing: { before: 0, after: 400, line: 276 },
       children: [new docx.TextRun({
-        text: "CARDTRONICS",
+        text: _pEmpresa,
         font: FUENTE,
         size: TAM.titulo,
         bold: true,
@@ -334,7 +358,7 @@
       alignment: docx.AlignmentType.CENTER,
       spacing: { before: 400, after: 200, line: 276 },
       children: [new docx.TextRun({
-        text: "DOCUMENTO DE NEGOCIACIÓN",
+        text: _pSubtitulo,
         font: FUENTE,
         size: TAM.subtitulo,
         bold: true,

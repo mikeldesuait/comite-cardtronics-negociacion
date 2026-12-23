@@ -682,5 +682,18 @@
     "notas_internas": "",
     "tipo": "anexo",
     "texto_boe_url": "data/anexo-II-cuerpo.html"
+  },
+  {
+    "id": "anx-03",
+    "numero_original": "ANEXO III",
+    "titulo": "Clasificación profesional",
+    "texto_boe": "",
+    "rondas": [],
+    "acuerdo": "",
+    "texto_acordado": "",
+    "prioridad": "MEDIA",
+    "notas_internas": "",
+    "tipo": "anexo",
+    "texto_boe_url": "data/anexo-III-cuerpo.html"
   }
 ]

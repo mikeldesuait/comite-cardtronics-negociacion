@@ -267,6 +267,23 @@ async function cargarArticulos() {
   ALL_ARTICLES = articulos.concat(anexos);
   // Exponer al window para que export-docx.js pueda leerlos (mismas referencias).
   window.ALL_ARTICLES = ALL_ARTICLES;
+  // Normaliza HTML de fichero (con indentación y saltos) para que el editor
+  // rico con white-space: pre-wrap no muestre líneas vacías entre etiquetas.
+  function normalizarHtml(html) {
+    if (!html) return "";
+    let s = String(html);
+    // Quitar comentarios HTML (por si llevan saltos)
+    s = s.replace(/<!--[\s\S]*?-->/g, "");
+    // Compactar saltos+espacios ENTRE etiquetas: >\n   <  ->  ><
+    s = s.replace(/>\s*\n\s*</g, "><");
+    // Compactar saltos simples dentro del texto a un espacio
+    s = s.replace(/\s*\n\s*/g, " ");
+    // Colapsar espacios múltiples a uno
+    s = s.replace(/[ \t]{2,}/g, " ");
+    // Quitar espacio sobrante justo antes de cierre de bloque
+    s = s.replace(/\s+<\//g, "</");
+    return s.trim();
+  }
   // Paso A: cargar el HTML de cada anexo y meterlo en texto_boe.
   // El exportador ya sabe pintar <table> como tabla real dentro de la celda.
   for (const a of ALL_ARTICLES.filter((x) => x.tipo === "anexo")) {
@@ -275,7 +292,7 @@ async function cargarArticulos() {
     try {
       const url = "../" + String(a.texto_boe_url).replace(/^\.\//, "");
       const r = await fetch(url);
-      if (r.ok) a.texto_boe = await r.text();
+      if (r.ok) a.texto_boe = normalizarHtml(await r.text());
       else console.warn("No se pudo cargar " + a.texto_boe_url + " (HTTP " + r.status + ")");
     } catch (e) {
       console.warn("Error cargando " + a.texto_boe_url + ": " + e.message);
@@ -1058,14 +1075,26 @@ function limpiarParrafosVacios(html) {
   if (!html) return "";
   const cont = document.createElement("div");
   cont.innerHTML = html;
+  // Elimina <p> vacíos (solo espacios, &nbsp; o <br>)
   cont.querySelectorAll("p").forEach((p) => {
     const txt = (p.textContent || "").replace(/\u00a0/g, "").trim();
     const soloBr = p.querySelectorAll("br").length === p.childNodes.length;
-    if (!txt && (soloBr || p.childNodes.length === 0)) {
-      p.remove();
-    }
+    if (!txt && (soloBr || p.childNodes.length === 0)) p.remove();
   });
-  return cont.innerHTML;
+  // Elimina <div> vacíos (sin hijos y sin texto visible)
+  cont.querySelectorAll("div").forEach((d) => {
+    const txt = (d.textContent || "").replace(/\u00a0/g, "").trim();
+    if (d.children.length === 0 && !txt) d.remove();
+  });
+  // Elimina <span> vacíos
+  cont.querySelectorAll("span").forEach((s) => {
+    const txt = (s.textContent || "").replace(/\u00a0/g, "").trim();
+    if (s.children.length === 0 && !txt) s.remove();
+  });
+  // Colapsa secuencias de <br> consecutivos en uno solo
+  let out = cont.innerHTML;
+  out = out.replace(/(<br\s*\/?>\s*){2,}/gi, "<br>");
+  return out;
 }
 const bloqueHist = document.createElement("div");
     bloqueHist.className = "article-block bloque-historico";
@@ -2245,6 +2274,62 @@ function initModalNuevoAnexo() {
     if (status) status.textContent = ALL_ARTICLES.length + " artículos cargados";
   });
 }
+function initModalPortada() {
+  const btn = document.getElementById("btn-portada");
+  const modal = document.getElementById("modal-portada");
+  if (!btn || !modal) return;
+  const inpTitulo = document.getElementById("modal-portada-titulo-input");
+  const inpEmpresa = document.getElementById("modal-portada-empresa-input");
+  const inpSubtitulo = document.getElementById("modal-portada-subtitulo-input");
+  const btnCerrar = document.getElementById("modal-portada-cancelar");
+  const btnAceptar = document.getElementById("modal-portada-aceptar");
+  const CLAVES = {
+    titulo: "cardtronics_portada_titulo",
+    empresa: "cardtronics_portada_empresa",
+    subtitulo: "cardtronics_portada_subtitulo",
+  };
+  const leer = (k) => {
+    try { const v = localStorage.getItem(k); return v === null ? "" : v; }
+    catch (_) { return ""; }
+  };
+  const escribir = (k, v) => {
+    try {
+      if (v === null || v === undefined || String(v).trim() === "") localStorage.removeItem(k);
+      else localStorage.setItem(k, String(v));
+    } catch (_) {}
+  };
+  const cerrar = () => { modal.hidden = true; };
+  const abrir = () => {
+    inpTitulo.value = leer(CLAVES.titulo);
+    inpEmpresa.value = leer(CLAVES.empresa);
+    inpSubtitulo.value = leer(CLAVES.subtitulo);
+    modal.hidden = false;
+    setTimeout(() => inpTitulo.focus(), 50);
+  };
+  btn.addEventListener("click", abrir);
+  if (btnCerrar) btnCerrar.addEventListener("click", cerrar);
+  modal.addEventListener("click", (ev) => {
+    if (ev.target && ev.target.dataset && ev.target.dataset.modalPortadaCerrar) cerrar();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !modal.hidden) cerrar();
+  });
+  const onKey = (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      if (btnAceptar) btnAceptar.click();
+    }
+  };
+  inpTitulo.addEventListener("keydown", onKey);
+  inpEmpresa.addEventListener("keydown", onKey);
+  inpSubtitulo.addEventListener("keydown", onKey);
+  btnAceptar.addEventListener("click", () => {
+    escribir(CLAVES.titulo, inpTitulo.value);
+    escribir(CLAVES.empresa, inpEmpresa.value);
+    escribir(CLAVES.subtitulo, inpSubtitulo.value);
+    cerrar();
+  });
+}
 (function engancharExtras() {
   function init() {
     const btnExp = document.getElementById("btn-copia-export");
@@ -2260,6 +2345,7 @@ function initModalNuevoAnexo() {
       });
     }
     initModalNuevoAnexo();
+    initModalPortada();
   }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

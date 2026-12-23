@@ -1,0 +1,155 @@
+{
+  "fuente": "Clasificación Profesional PROPUESTA 7ª (RLPT)",
+  "notas": [
+    "Los importes recogidos en las tablas adjuntas constituyen valores mínimos, aplicables en todo caso y para todas las personas trabajadoras incluidas dentro del ámbito funcional de la empresa."
+  ],
+  "categorias": [
+    {
+      "id": "cat-01",
+      "numero": 1,
+      "categoria": "Aprendiz",
+      "perfil": "Apoyo básico en tareas operativas y de campo, bajo supervisón",
+      "formacion": "N/A",
+      "experiencia": "0 año",
+      "nivel": "Baja. Tareas simples y repetitivas.",
+      "responsabilidades": [
+        "Ejecutar tareas simples siguiendo procedimientos y checklists.",
+        "Documentar actividades y resultados de aprendizaje.",
+        "Apoyar al equipo en preparación de materiales, insumos y reporte básico.",
+        "Adoptar estándares de seguridad, calidad y cumplimiento."
+      ]
+    },
+    {
+      "id": "cat-02",
+      "numero": 2,
+      "categoria": "Auxiliar y Técnico de campo",
+      "perfil": "Personal de apoyo básico en tareas operativas y de campo.",
+      "formacion": "ESO o Experiencia Equivalente",
+      "experiencia": "0 - 1 año",
+      "nivel": "Baja. Tareas simples y repetitivas.",
+      "responsabilidades": [
+        "Operar y ejecutar tareas estándar (oficina/terreno) según instrucciones.",
+        "Preparar equipos/herramientas; realizar inspecciones básicas.",
+        "Registrar datos y evidencias (fotos, mediciones, formularios).",
+        "Reportar incidencias y escalar desviaciones.",
+        "Apoyar en la ejecución de procedimientos simples bajo supervisión.",
+        "Realizar tareas básicas de mantenimiento preventivo en equipos informáticos (limpieza, revisión de consumibles, reparación de averías sencillas).",
+        "Registrar actividades en sistemas internos y reportar incidencias.",
+        "Cumplir protocolos de seguridad física y normativa de acceso."
+      ]
+    },
+    {
+      "id": "cat-03",
+      "numero": 3,
+      "categoria": "Asistente y Técnico de Campo II",
+      "perfil": "Nivel intermedio, con cierta autonomía en tareas técnicas.",
+      "formacion": "FP Grado Medio o Experiencia Equivalente",
+      "experiencia": "1 - 2 año",
+      "nivel": "Media-Baja. Ejecución siguiendo instrucciones.",
+      "responsabilidades": [
+        "Gestionar órdenes de trabajo y coordinar con áreas de soporte.",
+        "Realizar diagnósticos básicos y aplicar soluciones estándar.",
+        "Entrenar perfiles junior; asegurar la calidad del registro y trazabilidad.",
+        "Mantener inventarios, repuestos y estado de herramientas.",
+        "Aportar mejoras menores a procesos (p.ej., checklist optimizados).",
+        "Ejecutar mantenimiento correctivo estándar (cambio de piezas, ajustes mecánicos).",
+        "Diagnosticar fallas y aplicar soluciones siguiendo manuales técnicos.",
+        "Coordinar con soporte remoto para pruebas y validaciones.",
+        "Gestionar inventario básico de repuestos y herramientas."
+      ]
+    },
+    {
+      "id": "cat-04",
+      "numero": 4,
+      "categoria": "Analista y Técnico de Campo III",
+      "perfil": "Profesional con capacidad de análisis y ejecución técnica avanzada.",
+      "formacion": "FP Grado Superior o Experiencia Equivalente",
+      "experiencia": "2 - 4 años",
+      "nivel": "Media. Alta en la calidad del trabajo y cumplimiento de procedimientos.",
+      "responsabilidades": [
+        "Planificar y ejecutar tareas no estándar; liderar pequeñas iniciativas.",
+        "Coordinar con clientes/áreas internas; gestionar prioridades en campo.",
+        "Entrenar perfiles junior; asegurar la calidad del registro y trazabilidad.",
+        "Resolver incidencias complejas que requieren análisis avanzado.",
+        "Realizar diagnósticos de causa raíz y proponer mejoras en procesos.",
+        "Elaborar informes técnicos y recomendaciones para reducir fallas recurrentes.",
+        "Capacitar a técnicos de niveles inferiores en procedimientos especializados."
+      ]
+    },
+    {
+      "id": "cat-05",
+      "numero": 5,
+      "categoria": "Especialistas y Técnico de Campo IV",
+      "perfil": "Expertos en áreas específicas, con dominio técnico y metodológico.",
+      "formacion": "Titulación superior o especialización",
+      "experiencia": "4 - 6 años",
+      "nivel": "Media. Con impacto directo en resultados y seguridad.",
+      "responsabilidades": [
+        "Diagnóstico avanzado y solución de alta criticidad; pruebas y validaciones.",
+        "Definir estándares técnicos, procedimientos y mejores prácticas.",
+        "Soportar a múltiples equipos; actuar como punto de escalamiento.",
+        "Participar en evaluaciones de riesgo, compliance y seguridad avanzada.",
+        "Liderar proyectos de instalación, actualización y configuración avanzada de equipos informáticos. (ej. FSS)",
+        "Implementar estándares técnicos y procedimientos de seguridad.",
+        "Coordinar pruebas piloto y homologación de nuevos equipos o software.",
+        "Actuar como referente técnico en escalaciones críticas."
+      ]
+    },
+    {
+      "id": "cat-06",
+      "numero": 6,
+      "categoria": "Consultor y Analistas Senior",
+      "perfil": "Profesionales con visión estratégica y capacidad de asesoramiento.",
+      "formacion": "Titulación universitaria",
+      "experiencia": "5+ años",
+      "nivel": "Media Alta",
+      "responsabilidades": [
+        "Diagnóstico integral de procesos y diseño de mejoras (Lean, Six Sigma, etc.).",
+        "Gestión de proyectos de cambio; seguimiento de roadmaps y beneficios.",
+        "Influenciar a áreas clave; preparar business cases y reportes ejecutivos.",
+        "Mentoría y desarrollo de capacidades en equipos.",
+        "Analizar datos operativos para optimizar disponibilidad y costos.",
+        "Diseñar estrategias de mejora continua y procesos ITIL.",
+        "Elaborar reportes para clientes y proponer soluciones de valor agregado.",
+        "Participar en proyectos de transformación tecnológica y consultoría interna."
+      ]
+    },
+    {
+      "id": "cat-07",
+      "numero": 7,
+      "categoria": "Supervisor y Jefes",
+      "perfil": "Mandos intermedios, responsables de equipos y procesos.",
+      "formacion": "Titulación superior",
+      "experiencia": "5+ años",
+      "nivel": "Alta. Gestión de equipos de trabajo y materiales.",
+      "responsabilidades": [
+        "Asignación de recursos, planificación de turnos/rutas, balance de carga.",
+        "Seguimiento de KPIs; control de calidad, seguridad y cumplimiento.",
+        "Gestión de personas: feedback, desempeño, formación, clima laboral.",
+        "Comunicación de objetivos; resolución de incidentes y escalaciones.",
+        "Planificar y coordinar actividades del equipo técnico.",
+        "Asegurar cumplimiento de SLA, calidad y seguridad en operaciones.",
+        "Gestionar recursos, inventarios y logística de repuestos.",
+        "Evaluar desempeño del personal y promover desarrollo profesional.",
+        "Fomentar un diálogo directo y profesional con el resto de equipos dentro de la compañía."
+      ]
+    },
+    {
+      "id": "cat-08",
+      "numero": 8,
+      "categoria": "Gerentes y Expertos",
+      "perfil": "Alta dirección y especialistas de máximo nivel.",
+      "formacion": "Titulación universitaria + posgrado",
+      "experiencia": "8+ años",
+      "nivel": "Máxima.  Impacto en la organización.",
+      "responsabilidades": [
+        "Establecer visión, objetivos y KPIs del área/negocio.",
+        "Diseñar estructura, presupuesto y portafolio de proyectos.",
+        "Gestión de riesgos y compliance; relaciones con clientes clave/partners.",
+        "Impulsar cultura, talento y sucesión; sponsorship de iniciativas estratégicas.",
+        "Tras análisis de datos y evolución de los KPI establecer planes de mejoras proactivos para mejorar el servicio.",
+        "Fomentar un diálogo directo y profesional con el resto de equipos dentro de la compañía."
+      ]
+    }
+  ]
+}

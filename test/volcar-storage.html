@@ -1,25 +1,56 @@
-<!doctype html>
-<html lang="es"><meta charset="utf-8"><title>Volcar localStorage</title>
-<body style="font-family:monospace;padding:1rem;background:#111;color:#eee">
-<h1 style="font-size:1rem">Volcado de localStorage (diagnóstico)</h1>
-<div id="out">Leyendo…</div>
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Volcar storage</title>
+<style>
+  body{font-family:monospace;font-size:12px;padding:1rem;max-width:1000px}
+  button{padding:.5rem 1rem;font-size:1rem;margin:.5rem 0;cursor:pointer}
+  pre{white-space:pre-wrap;word-break:break-all;background:#f4f4f4;padding:1rem;border:1px solid #ccc;max-height:70vh;overflow:auto}
+  .origen{background:#fff3cd;padding:.5rem;border:1px solid #ffeeba;margin-bottom:1rem}
+</style>
+</head>
+<body>
+<h1>Volcado de localStorage</h1>
+<div class="origen"><b>Origen:</b> <span id="origen"></span><br><b>localStorage.length:</b> <span id="len"></span></div>
+<button id="btn">Copiar todo al portapapeles</button>
+<pre id="out">Cargando…</pre>
 <script>
-const out = document.getElementById('out');
-const raw = localStorage.getItem('cardtronics_negociacion_v1');
-if (!raw) { out.textContent = 'No hay datos en cardtronics_negociacion_v1'; }
-else {
+document.getElementById("origen").textContent = location.origin + "  (" + location.href + ")";
+document.getElementById("len").textContent = localStorage.length;
+const out = document.getElementById("out");
+let txt = "";
+for (let i = 0; i < localStorage.length; i++) {
+  const k = localStorage.key(i);
+  let v = localStorage.getItem(k);
+  txt += "=== " + k + " (len=" + v.length + ") ===\n";
   try {
-    const data = JSON.parse(raw);
-    const ids = Object.keys(data);
-    out.innerHTML = '<p>Claves: ' + ids.length + '</p>' + ids.map(id => {
-      const v = data[id];
-      const rondas = Array.isArray(v.rondas) ? v.rondas : [];
-      return '<details style="margin:.5rem 0"><summary>' + id + ' — rondas: ' + rondas.length + '</summary>'
-        + '<pre style="white-space:pre-wrap;background:#000;padding:.5rem">'
-        + JSON.stringify(v, null, 2)
-        + '</pre></details>';
-    }).join('');
-  } catch (e) { out.textContent = 'Error parseando: ' + e.message; }
+    const j = JSON.parse(v);
+    if (/anexo.?III|Anexo III/i.test(v)) txt += "*** CONTIENE ANEXO III ***\n";
+    if (j && typeof j === "object" && !Array.isArray(j)) {
+      for (const id of Object.keys(j)) {
+        const art = j[id];
+        if (art && /anx-03|anexo.?III|Anexo III/i.test(id + JSON.stringify(art).slice(0,300))) {
+          txt += "  id=" + id + " -> ";
+          if (art.rondas) {
+            txt += art.rondas.map((r,i) =>
+              "ronda"+(i+1)+".propuesta_comite len="+(r.propuesta_comite||"").length+
+              " newlines="+((r.propuesta_comite||"").match(/\n/g)||[]).length+
+              " has_section="+(/<section/i.test(r.propuesta_comite||""))
+            ).join(" | ");
+          }
+          txt += "\n";
+        }
+      }
+    }
+  } catch(e) { txt += "(no JSON)\n"; }
+  txt += "\n";
 }
+out.textContent = txt || "(localStorage vacío)";
+document.getElementById("btn").onclick = () => {
+  navigator.clipboard.writeText(out.textContent).then(
+    () => alert("Copiado al portapapeles. Pégalo en el chat."),
+    () => alert("No se pudo copiar. Selecciona manualmente.")
+  );
+};
 </script>
-</body></html>
+</body>
+</html>

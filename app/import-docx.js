@@ -287,7 +287,7 @@
           // Si no, guardar texto plano como antes.
           if (bloque.tagName === 'P') {
             const htmlSan = htmlSanitizadoDeBloque(bloque);
-            lineas.push(htmlSan || s);
+            lineas.push('<p>' + (htmlSan || s) + '</p>');
           } else {
             lineas.push(s);
           }
@@ -312,7 +312,6 @@
       if (respuesta && respuesta.indexOf(PLACEHOLDER_RESP) !== -1) respuesta = '';
       if (respuesta === PLACEHOLDER_RESP) respuesta = '';
       if (info.clave === 'ART:23') {
-        console.log('[DBG-23] respuesta HTML (primeros 800):', respuesta.slice(0, 800));
       }
       console.log('[TRACE] i=', i, 'clave=', info.clave, 'titulo=', info.titulo, 'len=', (respuesta||'').length);
       salida.push({ clave: info.clave, titulo: info.titulo, respuesta, acepta });
