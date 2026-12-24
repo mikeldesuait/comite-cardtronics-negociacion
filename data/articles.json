@@ -695,5 +695,18 @@
     "notas_internas": "",
     "tipo": "anexo",
     "texto_boe_url": "data/anexo-III-cuerpo.html"
+  },
+  {
+    "id": "anx-04",
+    "numero_original": "ANEXO IV",
+    "titulo": "Horarios y turnos",
+    "texto_boe": "",
+    "rondas": [],
+    "acuerdo": "",
+    "texto_acordado": "",
+    "prioridad": "MEDIA",
+    "notas_internas": "",
+    "tipo": "anexo",
+    "texto_boe_url": "data/anexo-IV-cuerpo.html"
   }
 ]
